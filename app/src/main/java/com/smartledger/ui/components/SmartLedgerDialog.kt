@@ -2,7 +2,9 @@ package com.smartledger.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -10,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -32,6 +35,8 @@ fun SmartLedgerDialog(
     onConfirm: (() -> Unit)? = null,
     dismissText: String = "取消",
     onDismiss: (() -> Unit)? = null,
+    /** 正文较长时限制高度并允许上下滑动，避免被弹窗裁切 */
+    scrollable: Boolean = false,
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     AlertDialog(
@@ -66,10 +71,17 @@ fun SmartLedgerDialog(
             )
         },
         text = {
-            // 必须包一层 Column：AlertDialog 的 text 槽位不是纵向布局，
-            // 否则文案与 progress 等 content 会叠在一起被「压扁」
+            val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.42f).dp
+            val bodyModifier = if (scrollable) {
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxHeight)
+                    .verticalScroll(rememberScrollState())
+            } else {
+                Modifier.fillMaxWidth()
+            }
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = bodyModifier,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (text != null) {

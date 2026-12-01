@@ -422,10 +422,8 @@ fun SettingsScreen(
                 onDismissRequest = { updateResult = null },
                 iconTint = SmartLedgerColors.accent,
                 title = "发现新版本 ${info.versionName}",
-                text = if (info.releaseNotes.isNotBlank()) {
-                    val notes = info.releaseNotes.take(500)
-                    if (info.releaseNotes.length > 500) "$notes\n..." else notes
-                } else "有新版本可用，建议更新。",
+                text = info.releaseNotes.ifBlank { "有新版本可用，建议更新。" },
+                scrollable = true,
                 confirmText = if (info.apkUrl.isNullOrBlank()) "前往下载页" else "应用内下载",
                 onConfirm = {
                     if (info.apkUrl.isNullOrBlank()) {
