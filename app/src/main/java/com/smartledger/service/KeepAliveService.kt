@@ -23,8 +23,6 @@ class KeepAliveService : Service() {
         private const val TAG = "KeepAlive"
         private const val RECOVER_FAST_MS = 12_000L
         private const val RECOVER_SLOW_MS = 120_000L
-        /** 卡住恢复时的强恢复冷却 */
-        private const val STUCK_FORCE_COOLDOWN_MS = 12 * 60 * 1000L
 
         fun start(context: Context) {
             try {
@@ -161,27 +159,17 @@ class KeepAliveService : Service() {
         )
         ListenerStatus.requestRebind(this, force = true)
 
-        // 约 36s 后仍连不上 → 强恢复；之后约每 12 分钟可再试一次（勿在主线程 sleep）
-        if (failStreak == 3 || (failStreak > 3 && failStreak % 10 == 0)) {
-            val app = applicationContext
-            val streak = failStreak
-            Thread {
-                val ok = ListenerStatus.forceReconnect(
-                    app,
-                    bypassCooldown = false,
-                    cooldownMs = STUCK_FORCE_COOLDOWN_MS
-                )
-                Log.w(TAG, "escalate forceReconnect result=$ok streak=$streak")
-                handler.post { refreshNotification(app) }
-            }.start()
+        // 约 36 秒仍连不上就改文案并等用户打开应用。不要 disable 监听组件，
+        // 红米 Android 15 上拆组件会把监听拆死，再开通知权限也恢复不了。
+        if (failStreak >= 3) {
+            ListenerStatus.markStuck(this)
         }
 
-        // 卡住约 2 分钟仍失败：发一条可点进 App 的提醒（只发一次，连上后取消）
-        if (failStreak >= 10 && !alertedDown) {
+        if (failStreak >= 6 && !alertedDown) {
             alertedDown = true
             NotificationStyle.notifyListenerDown(this)
         }
 
-        return RECOVER_FAST_MS
+        return if (failStreak >= 6) RECOVER_SLOW_MS else RECOVER_FAST_MS
     }
 }

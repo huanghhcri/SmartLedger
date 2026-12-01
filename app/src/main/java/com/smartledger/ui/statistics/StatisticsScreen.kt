@@ -53,9 +53,6 @@ fun StatisticsScreen(viewModel: StatisticsViewModel = viewModel()) {
 
     val categoryMap = categories.associateBy { it.id }
 
-    // 灰度图表色系
-    val chartColors = SmartLedgerColors.chartColors
-
     // 周期标签映射
     val periodLabel = when (selectedPeriod) {
         "day" -> "今日支出"
@@ -98,8 +95,7 @@ fun StatisticsScreen(viewModel: StatisticsViewModel = viewModel()) {
                     periodExpense = periodExpense,
                     periodLabel = periodLabel,
                     expenseByCategory = expenseByCategory,
-                    categoryMap = categoryMap,
-                    chartColors = chartColors
+                    categoryMap = categoryMap
                 )
             }
 
@@ -141,7 +137,7 @@ fun StatisticsScreen(viewModel: StatisticsViewModel = viewModel()) {
                     CategoryRankingItem(
                         categoryTotal = categoryTotal,
                         categoryName = category?.name ?: "未分类",
-                        categoryColor = chartColors[index % chartColors.size],
+                        categoryColor = chartColorFor(category, index),
                         totalExpense = periodExpense,
                         maxExpense = expenseByCategory.firstOrNull()?.total ?: 1.0
                     )
@@ -190,8 +186,7 @@ private fun DonutChartSection(
     periodExpense: Double,
     periodLabel: String,
     expenseByCategory: List<CategoryTotal>,
-    categoryMap: Map<Long, Category>,
-    chartColors: List<Color>
+    categoryMap: Map<Long, Category>
 ) {
     Column(
         modifier = Modifier
@@ -218,16 +213,20 @@ private fun DonutChartSection(
                 val total = expenseByCategory.sumOf { it.total }.toFloat()
 
                 if (total > 0) {
-                    expenseByCategory.take(6).forEachIndexed { index, ct ->
+                    val slices = expenseByCategory.take(8)
+                    // 扇区之间留缝，圆头会把相邻的小分类盖住，看不出对应关系
+                    val gap = if (slices.size > 1) 3f else 0f
+                    slices.forEachIndexed { index, ct ->
                         val sweep = (ct.total.toFloat() / total) * 360f
+                        val drawSweep = (sweep - gap).coerceAtLeast(2f)
                         drawArc(
-                            color = chartColors[index % chartColors.size],
+                            color = chartColorFor(categoryMap[ct.categoryId], index),
                             startAngle = startAngle,
-                            sweepAngle = sweep,
+                            sweepAngle = drawSweep,
                             useCenter = false,
                             topLeft = topLeft,
                             size = rect,
-                            style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
                         )
                         startAngle += sweep
                     }
@@ -291,7 +290,7 @@ private fun CategoryRankingItem(
         Box(
             modifier = Modifier
                 .size(36.dp)
-                .background(SmartLedgerColors.surfaceHover, RoundedCornerShape(10.dp)),
+                .background(categoryColor.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -348,6 +347,25 @@ private fun CategoryRankingItem(
             )
         }
     }
+}
+
+private val FallbackChartColors = listOf(
+    Color(0xFF6C63FF),
+    Color(0xFFE91E63),
+    Color(0xFF2196F3),
+    Color(0xFFFF9800),
+    Color(0xFF4CAF50),
+    Color(0xFF9C27B0),
+    Color(0xFF00BCD4),
+    Color(0xFFFF5722)
+)
+
+/** 圆环和分类排行用同一颜色：优先分类自己的颜色，未分类用区分度高的备选色。 */
+private fun chartColorFor(category: Category?, index: Int): Color {
+    if (category == null) return Color(0xFFFFC107)
+    val stored = category.color
+    if (stored != 0L) return Color(stored.toInt())
+    return FallbackChartColors[index % FallbackChartColors.size]
 }
 
 // ═══════════════════════════════════════════════════════

@@ -242,7 +242,11 @@ object NotificationStyle {
             com.smartledger.service.ListenerStatus.DisplayState.NEED_PERMISSION ->
                 "请开启通知使用权后才能自动记账"
             com.smartledger.service.ListenerStatus.DisplayState.RECOVERING ->
-                "正在重新连接支付监听…"
+                if (com.smartledger.service.ListenerStatus.isStuck(context)) {
+                    "支付监听已断开，点按打开应用恢复"
+                } else {
+                    "正在重新连接支付监听…"
+                }
         }
         return NotificationCompat.Builder(context, CHANNEL_KEEP_ALIVE)
             .setSmallIcon(R.drawable.ic_stat_notification)

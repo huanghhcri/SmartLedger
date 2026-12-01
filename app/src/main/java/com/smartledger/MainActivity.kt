@@ -560,11 +560,20 @@ fun MainApp() {
             onDismissRequest = { showReconnectFailed = false },
             iconTint = SmartLedgerColors.expense,
             title = "支付监听连接已断开",
-            text = "通知权限仍在，但系统已断开监听连接（省电杀后台后常见）。应用已自动尝试重连仍未成功。\n\n请到「通知使用权」里关掉再打开本应用，即可恢复。",
-            confirmText = "去修复",
+            text = "从最近任务划掉应用后，系统会断开支付监听。红米等机型上，只显示「正在重新连接」并不会自己连上。\n\n请到「通知使用权」把「智能记账」关掉，再打开，然后回到本应用。",
+            confirmText = "去重新开启",
             onConfirm = {
                 showReconnectFailed = false
-                navController.navigate("permission")
+                com.smartledger.service.ListenerStatus.repairConnection(context)
+                try {
+                    context.startActivity(
+                        android.content.Intent(
+                            android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS
+                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                } catch (_: Exception) {
+                    navController.navigate("permission")
+                }
             },
             dismissText = "稍后再说",
             onDismiss = { showReconnectFailed = false }

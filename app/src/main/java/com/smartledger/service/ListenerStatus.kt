@@ -30,6 +30,7 @@ object ListenerStatus {
     private const val KEY_PENDING_IN_APP_PROMPT = "nls_pending_in_app_prompt"
     private const val KEY_LAST_FORCE_RECONNECT = "nls_last_force_reconnect"
     private const val KEY_LAST_ALIVE_AT = "nls_last_alive_at"
+    private const val KEY_STUCK = "nls_stuck"
 
     /** 设置里已关闭 */
     const val PROMPT_DISABLED = "disabled"
@@ -73,6 +74,7 @@ object ListenerStatus {
             prefs.edit()
                 .putBoolean(KEY_CONNECTED, true)
                 .putBoolean(KEY_EVER_ENABLED, true)
+                .putBoolean(KEY_STUCK, false)
                 .putLong(KEY_LAST_ALIVE_AT, System.currentTimeMillis())
                 .apply()
         } else {
@@ -102,14 +104,25 @@ object ListenerStatus {
         }
     }
 
-    fun lastAliveAt(context: Context): Long {
+    fun isStuck(context: Context): Boolean {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getLong(KEY_LAST_ALIVE_AT, 0L)
+            .getBoolean(KEY_STUCK, false)
+    }
+
+    /** 重连几次仍无 binder：改文案，提示用户手动关掉再打开通知使用权。 */
+    fun markStuck(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_STUCK, false)) return
+        prefs.edit().putBoolean(KEY_STUCK, true).apply()
+        markPendingInAppPrompt(context, PROMPT_RECONNECT)
+        try {
+            KeepAliveService.refreshNotification(context)
+        } catch (_: Exception) {
+        }
     }
 
     /**
-     * 权限已开时确保监听在跑：先 requestRebind；
-     * 若长时间无 binder 回调，由 KeepAlive 升级为 forceReconnect。
+     * 权限已开时确保监听在跑：只 requestRebind，不拆监听组件。
      */
     fun ensureListening(context: Context) {
         if (!isEnabledInSettings(context)) return
@@ -219,8 +232,22 @@ object ListenerStatus {
     }
 
     /**
-     * 强恢复：仅作最后手段，且全局限流（默认 30 分钟最多一次）。
-     * 频繁 toggle 组件会在部分机型上导致监听永久失效。
+     * 用户手动修复：只重新启用组件并 requestRebind，不再 disable。
+     * 红米 / HyperOS 上反复拆组件会把监听拆死，之后再开通知权限也绑不回来。
+     */
+    fun repairConnection(context: Context): Boolean {
+        if (!isEnabledInSettings(context)) {
+            setConnected(context, false)
+            return false
+        }
+        val cn = ComponentName(context, PaymentNotificationListener::class.java)
+        ensureComponentEnabled(context, cn)
+        return requestRebind(context, force = true)
+    }
+
+    /**
+     * 仅保留给极少数需要重置组件的调用。自动巡检禁止调用。
+     * disable 之后必须在 finally 里启用，避免进程被杀时组件停在关闭状态。
      */
     fun forceReconnect(
         context: Context,
@@ -238,30 +265,34 @@ object ListenerStatus {
             Log.d(TAG, "forceReconnect skipped (cooldown ${cooldownMs / 1000}s)")
             return false
         }
+        val cn = ComponentName(context, PaymentNotificationListener::class.java)
+        val pm = context.packageManager
         return try {
-            val pm = context.packageManager
-            val cn = ComponentName(context, PaymentNotificationListener::class.java)
             pm.setComponentEnabledSetting(
                 cn,
                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                 PackageManager.DONT_KILL_APP
             )
-            // 稍等再启用，给系统消化 disable
-            Thread.sleep(400)
-            pm.setComponentEnabledSetting(
-                cn,
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                PackageManager.DONT_KILL_APP
-            )
-            Thread.sleep(200)
-            NotificationListenerService.requestRebind(cn)
-            lastForceAt.set(now)
-            prefs.edit().putLong(KEY_LAST_FORCE_RECONNECT, now).apply()
-            Log.d(TAG, "forceReconnect: component toggled + requestRebind")
+            Thread.sleep(300)
             true
         } catch (e: Exception) {
-            Log.e(TAG, "forceReconnect failed", e)
+            Log.e(TAG, "forceReconnect disable failed", e)
             false
+        } finally {
+            try {
+                pm.setComponentEnabledSetting(
+                    cn,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+                Thread.sleep(200)
+                NotificationListenerService.requestRebind(cn)
+                lastForceAt.set(now)
+                prefs.edit().putLong(KEY_LAST_FORCE_RECONNECT, now).apply()
+                Log.d(TAG, "forceReconnect: component re-enabled + requestRebind")
+            } catch (e: Exception) {
+                Log.e(TAG, "forceReconnect re-enable failed", e)
+            }
         }
     }
 
