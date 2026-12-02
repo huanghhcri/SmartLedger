@@ -5,7 +5,7 @@
 [![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-green.svg)](https://github.com/huanghhcri/SmartLedger)
 
 一款 Android 本地智能记账应用：监听支付类通知自动入账，也支持手动记账、预算、统计与数据备份。  
-当前版本：**v1.0.34**
+当前版本：**v1.0.35**
 
 ## ✨ 功能特点
 
@@ -157,6 +157,7 @@ Release 签名从 `local.properties` 读取（勿提交密钥到仓库）。
 
 详见 [Releases](https://github.com/huanghhcri/SmartLedger/releases)。
 
+- **v1.0.35**：点击「支付监听已断开」通知后回到首页并重新连接监听  
 - **v1.0.34**：更新弹窗中的版本说明可滚动查看全文  
 - **v1.0.33**：根据用户反馈，杀后台后不再自动拆支付监听；统计图按分类使用可区分的颜色  
 - **v1.0.32**：根据用户反馈修复深色模式文字看不清、到账通知漏记；京东/微信/支付宝退款不再记两笔；有新版本时打开软件会弹窗  

@@ -103,12 +103,18 @@ object NotificationStyle {
     fun openAppPendingIntent(
         context: Context,
         requestCode: Int = 0,
-        transactionId: Long? = null
+        transactionId: Long? = null,
+        repairListener: Boolean = false
     ): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
             if (transactionId != null && transactionId > 0) {
-                putExtra("openTransactionId", transactionId)
+                putExtra(MainActivity.EXTRA_OPEN_TRANSACTION_ID, transactionId)
+            }
+            if (repairListener) {
+                putExtra(MainActivity.EXTRA_REPAIR_LISTENER, true)
             }
         }
         return PendingIntent.getActivity(
@@ -253,7 +259,13 @@ object NotificationStyle {
             .setColor(accentColor(context))
             .setContentTitle("智能记账")
             .setContentText(text)
-            .setContentIntent(openAppPendingIntent(context, ID_KEEP_ALIVE))
+            .setContentIntent(
+                openAppPendingIntent(
+                    context,
+                    ID_KEEP_ALIVE,
+                    repairListener = state != com.smartledger.service.ListenerStatus.DisplayState.CONNECTED
+                )
+            )
             .setOngoing(true)
             .setSilent(true)
             .setOnlyAlertOnce(true)
@@ -296,7 +308,7 @@ object NotificationStyle {
             .setColor(accentColor(context))
             .setContentTitle("支付监听未连接")
             .setContentText("点按打开智能记账以恢复自动记账")
-            .setContentIntent(openAppPendingIntent(context, ID_LISTENER_DOWN))
+            .setContentIntent(openAppPendingIntent(context, ID_LISTENER_DOWN, repairListener = true))
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ERROR)

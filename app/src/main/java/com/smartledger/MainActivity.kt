@@ -49,10 +49,15 @@ class MainActivity : ComponentActivity() {
     var deepLinkTransactionId by mutableStateOf(-1L)
         private set
 
+    /** 每次从「监听已断开」通知进入都加一，保证重复点击也会重新处理 */
+    var repairListenerSeq by mutableStateOf(0)
+        private set
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        deepLinkTransactionId = intent?.getLongExtra("openTransactionId", -1) ?: -1
+        setIntent(intent)
+        applyIncomingIntent(intent)
 
         // 初始化主题模式
         val prefs = getSharedPreferences("smart_ledger", MODE_PRIVATE)
@@ -89,12 +94,25 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        deepLinkTransactionId = intent.getLongExtra("openTransactionId", -1)
+        applyIncomingIntent(intent)
+    }
+
+    private fun applyIncomingIntent(intent: Intent?) {
+        deepLinkTransactionId = intent?.getLongExtra(EXTRA_OPEN_TRANSACTION_ID, -1L) ?: -1L
+        if (intent?.getBooleanExtra(EXTRA_REPAIR_LISTENER, false) == true) {
+            repairListenerSeq += 1
+            intent.removeExtra(EXTRA_REPAIR_LISTENER)
+        }
     }
 
     fun clearDeepLink() {
         deepLinkTransactionId = -1L
-        intent?.removeExtra("openTransactionId")
+        intent?.removeExtra(EXTRA_OPEN_TRANSACTION_ID)
+    }
+
+    companion object {
+        const val EXTRA_OPEN_TRANSACTION_ID = "openTransactionId"
+        const val EXTRA_REPAIR_LISTENER = "repairListener"
     }
 }
 
@@ -191,6 +209,36 @@ fun MainApp() {
                 }
             }
         })
+    }
+
+    // 从「监听已断开」通知点进来：回到首页、立即重连，仍失败再弹出恢复说明
+    val repairListenerSeq = (context as? MainActivity)?.repairListenerSeq ?: 0
+    LaunchedEffect(repairListenerSeq) {
+        if (repairListenerSeq <= 0) return@LaunchedEffect
+        com.smartledger.util.NotificationStyle.cancelListenerDown(context)
+        com.smartledger.service.ListenerStatus.repairConnection(context)
+        com.smartledger.service.KeepAliveService.start(context)
+        navController.navigate(Screen.Home.route) {
+            popUpTo(Screen.Home.route) { inclusive = true }
+            launchSingleTop = true
+        }
+        // 红米等系统重绑经常超过 2 秒，最多等 8 秒；中途连上就结束
+        val connected = run {
+            var ok = false
+            repeat(16) {
+                if (com.smartledger.service.ListenerStatus.isBinderConnected()) {
+                    ok = true
+                    return@run true
+                }
+                delay(500)
+            }
+            ok
+        }
+        if (connected) {
+            Toast.makeText(context, "支付监听已恢复", Toast.LENGTH_SHORT).show()
+        } else {
+            showReconnectFailed = true
+        }
     }
 
     // 静默重绑后复查：连上则不打扰；仍断则引导「关掉再开」通知使用权
