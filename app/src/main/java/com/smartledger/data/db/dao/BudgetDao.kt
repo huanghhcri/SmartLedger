@@ -23,8 +23,14 @@ interface BudgetDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCategoryBudget(categoryBudget: CategoryBudget): Long
 
+    @Update
+    suspend fun updateCategoryBudget(categoryBudget: CategoryBudget)
+
     @Delete
     suspend fun deleteCategoryBudget(categoryBudget: CategoryBudget)
+
+    @Query("SELECT * FROM category_budgets WHERE budgetId = :budgetId AND categoryId = :categoryId LIMIT 1")
+    suspend fun findCategoryBudget(budgetId: Long, categoryId: Long): CategoryBudget?
 
     @Query("SELECT * FROM category_budgets WHERE budgetId = :budgetId")
     fun getCategoryBudgets(budgetId: Long): Flow<List<CategoryBudget>>

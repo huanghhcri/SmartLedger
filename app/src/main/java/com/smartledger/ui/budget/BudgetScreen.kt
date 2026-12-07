@@ -1,11 +1,11 @@
 package com.smartledger.ui.budget
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -22,11 +22,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.smartledger.data.db.entity.Category
+import com.smartledger.ui.category.CategoryIcons
 import com.smartledger.ui.components.SmartLedgerDialog
 import com.smartledger.ui.components.SmartLedgerInputDialog
 import com.smartledger.ui.theme.SmartLedgerColors
 import com.smartledger.util.CurrencyUtil
-import com.smartledger.util.DateUtil
 
 @Composable
 fun BudgetScreen(
@@ -35,12 +35,17 @@ fun BudgetScreen(
 ) {
     val budget by viewModel.budget.collectAsState()
     val monthExpense by viewModel.monthExpense.collectAsState(initial = 0.0)
-    val monthIncome by viewModel.monthIncome.collectAsState(initial = 0.0)
     val expenseByCategory by viewModel.expenseByCategory.collectAsState(initial = emptyList())
     val categories by viewModel.categories.collectAsState(initial = emptyList())
+    val categoryBudgets by viewModel.categoryBudgets.collectAsState()
+    val categoryOrder by viewModel.categoryOrder.collectAsState()
 
     var showEditDialog by remember { mutableStateOf(false) }
-    val categoryMap = categories.associateBy { it.id }
+    var editingCategoryBudget by remember { mutableStateOf<Category?>(null) }
+    var editingCategoryIcon by remember { mutableStateOf<Category?>(null) }
+    val orderedExpenseCategories = BudgetOrder.sort(categories, categoryOrder)
+    val budgetByCategory = categoryBudgets.associateBy { it.categoryId }
+    val spentByCategory = expenseByCategory.associate { it.categoryId to it.total }
 
     val totalBudget = budget?.totalExpenseLimit ?: 8000.0
     val remaining = totalBudget - monthExpense
@@ -193,11 +198,21 @@ fun BudgetScreen(
                 )
             }
 
+            item { Spacer(modifier = Modifier.height(4.dp)) }
+
+            item {
+                Text(
+                    text = "点金额单独设置，点图标更换，箭头调整顺序",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SmartLedgerColors.fgSecondary,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+            }
+
             item { Spacer(modifier = Modifier.height(12.dp)) }
 
-            // ═══ 分类预算列表 ═══
-            val categoryBudgets = expenseByCategory.take(6)
-            if (categoryBudgets.isEmpty()) {
+            // ═══ 分类预算列表：每个支出分类单独设金额，未设置的不按月预算分摊 ═══
+            if (orderedExpenseCategories.isEmpty()) {
                 item {
                     Box(
                         modifier = Modifier
@@ -206,29 +221,74 @@ fun BudgetScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            "暂无分类支出数据",
+                            "暂无支出分类",
                             style = MaterialTheme.typography.bodyMedium,
                             color = SmartLedgerColors.fgSecondary
                         )
                     }
                 }
             } else {
-                items(categoryBudgets) { ct ->
-                    val category = categoryMap[ct.categoryId]
-                    val categoryBudget = totalBudget * 0.3 // 简化：平均分配
-                    val spent = ct.total
-                    val percent = if (categoryBudget > 0) (spent / categoryBudget * 100) else 0.0
-
+                items(orderedExpenseCategories, key = { it.id }) { category ->
+                    val limit = budgetByCategory[category.id]?.amountLimit
+                    val spent = spentByCategory[category.id] ?: 0.0
+                    val percent = if (limit != null && limit > 0) (spent / limit * 100) else 0.0
+                    val index = orderedExpenseCategories.indexOfFirst { it.id == category.id }
                     CategoryBudgetItem(
-                        categoryName = category?.name ?: "未分类",
-                        categoryIcon = getCategoryIcon(category?.name ?: ""),
+                        categoryName = category.name,
+                        categoryIcon = CategoryIcons.resolve(category.icon, category.name),
+                        iconTint = Color(category.color.toInt()),
                         spent = spent,
-                        budget = categoryBudget,
-                        percent = percent
+                        budget = limit,
+                        percent = percent,
+                        canMoveUp = index > 0,
+                        canMoveDown = index in 0 until orderedExpenseCategories.lastIndex,
+                        onEditAmount = { editingCategoryBudget = category },
+                        onEditIcon = { editingCategoryIcon = category },
+                        onMoveUp = {
+                            viewModel.moveCategory(
+                                orderedExpenseCategories.map { it.id },
+                                category.id,
+                                up = true
+                            )
+                        },
+                        onMoveDown = {
+                            viewModel.moveCategory(
+                                orderedExpenseCategories.map { it.id },
+                                category.id,
+                                up = false
+                            )
+                        }
                     )
                 }
             }
         }
+    }
+
+    if (editingCategoryBudget != null) {
+        val editing = editingCategoryBudget!!
+        val current = budgetByCategory[editing.id]?.amountLimit
+        EditCategoryBudgetDialog(
+            categoryName = editing.name,
+            currentBudget = current,
+            onSave = { amount ->
+                viewModel.saveCategoryBudget(editing.id, amount)
+                editingCategoryBudget = null
+            },
+            onDismiss = { editingCategoryBudget = null }
+        )
+    }
+
+    if (editingCategoryIcon != null) {
+        val editing = editingCategoryIcon!!
+        CategoryIconDialog(
+            categoryName = editing.name,
+            selectedKey = editing.icon,
+            onSelect = { key ->
+                viewModel.updateCategoryIcon(editing, key)
+                editingCategoryIcon = null
+            },
+            onDismiss = { editingCategoryIcon = null }
+        )
     }
 
     // ═══ 编辑预算弹窗 ═══
@@ -248,33 +308,46 @@ fun BudgetScreen(
 private fun CategoryBudgetItem(
     categoryName: String,
     categoryIcon: ImageVector,
+    iconTint: Color,
     spent: Double,
-    budget: Double,
-    percent: Double
+    budget: Double?,
+    percent: Double,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onEditAmount: () -> Unit,
+    onEditIcon: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
                 .size(40.dp)
-                .background(SmartLedgerColors.surfaceHover, RoundedCornerShape(10.dp)),
+                .clip(RoundedCornerShape(10.dp))
+                .background(iconTint.copy(alpha = 0.16f))
+                .clickable(onClick = onEditIcon),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 categoryIcon,
-                contentDescription = categoryName,
-                tint = SmartLedgerColors.fgSecondary,
+                contentDescription = "更换${categoryName}图标",
+                tint = iconTint,
                 modifier = Modifier.size(22.dp)
             )
         }
 
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(12.dp))
 
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(onClick = onEditAmount)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -292,33 +365,123 @@ private fun CategoryBudgetItem(
                         color = SmartLedgerColors.fg
                     )
                     Text(
-                        text = " / ¥${CurrencyUtil.format(budget)}",
+                        text = if (budget == null) " / 未设置" else " / ¥${CurrencyUtil.format(budget)}",
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         color = SmartLedgerColors.fgSecondary
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .background(SmartLedgerColors.surfaceHover, RoundedCornerShape(2.dp))
-            ) {
+            if (budget != null && budget > 0) {
+                Spacer(modifier = Modifier.height(8.dp))
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(fraction = (percent / 100).toFloat().coerceIn(0f, 1f))
+                        .fillMaxWidth()
                         .height(4.dp)
-                        .background(
-                            if (percent > 80) SmartLedgerColors.expense else SmartLedgerColors.accent,
-                            RoundedCornerShape(2.dp)
-                        )
-                )
+                        .background(SmartLedgerColors.surfaceHover, RoundedCornerShape(2.dp))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fraction = (percent / 100).toFloat().coerceIn(0f, 1f))
+                            .height(4.dp)
+                            .background(
+                                if (percent > 80) SmartLedgerColors.expense else SmartLedgerColors.accent,
+                                RoundedCornerShape(2.dp)
+                            )
+                    )
+                }
             }
         }
+
+        IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+            Icon(
+                Icons.Outlined.KeyboardArrowUp,
+                contentDescription = "上移",
+                tint = if (canMoveUp) SmartLedgerColors.fg else SmartLedgerColors.fgSecondary.copy(alpha = 0.35f)
+            )
+        }
+        IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+            Icon(
+                Icons.Outlined.KeyboardArrowDown,
+                contentDescription = "下移",
+                tint = if (canMoveDown) SmartLedgerColors.fg else SmartLedgerColors.fgSecondary.copy(alpha = 0.35f)
+            )
+        }
     }
+}
+
+@Composable
+private fun EditCategoryBudgetDialog(
+    categoryName: String,
+    currentBudget: Double?,
+    onSave: (Double) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var budgetText by remember {
+        mutableStateOf(if (currentBudget == null) "" else CurrencyUtil.toEditableString(currentBudget))
+    }
+
+    SmartLedgerInputDialog(
+        onDismissRequest = onDismiss,
+        title = "${categoryName}预算",
+        label = "本月预算金额",
+        value = budgetText,
+        onValueChange = { raw ->
+            if (raw.isEmpty() || raw.matches(Regex("^\\d{0,9}(\\.\\d{0,2})?$"))) {
+                budgetText = raw
+            }
+        },
+        prefix = "¥",
+        confirmText = "保存",
+        onConfirm = {
+            budgetText.toDoubleOrNull()?.let { onSave(it) }
+        }
+    )
+}
+
+@Composable
+private fun CategoryIconDialog(
+    categoryName: String,
+    selectedKey: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    SmartLedgerDialog(
+        onDismissRequest = onDismiss,
+        title = "更换${categoryName}图标",
+        dismissText = "关闭",
+        onDismiss = onDismiss,
+        scrollable = true,
+        content = {
+            CategoryIcons.all.chunked(4).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    row.forEach { item ->
+                        val selected = item.key == selectedKey
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (selected) SmartLedgerColors.accentDim else SmartLedgerColors.surfaceHover
+                                )
+                                .clickable { onSelect(item.key) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                item.icon,
+                                contentDescription = item.key,
+                                tint = if (selected) SmartLedgerColors.accent else SmartLedgerColors.fg,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    )
 }
 
 @Composable
@@ -352,15 +515,3 @@ private fun getDaysLeftInMonth(): Int {
     return maxDay - today
 }
 
-private fun getCategoryIcon(name: String): ImageVector {
-    return when (name) {
-        "餐饮" -> Icons.Outlined.Restaurant
-        "交通" -> Icons.Outlined.DirectionsBus
-        "购物" -> Icons.Outlined.ShoppingBag
-        "娱乐" -> Icons.Outlined.OndemandVideo
-        "居住" -> Icons.Outlined.Home
-        "医疗" -> Icons.Outlined.FavoriteBorder
-        "教育" -> Icons.Outlined.MenuBook
-        else -> Icons.Outlined.MoreHoriz
-    }
-}

@@ -89,7 +89,25 @@ fun FeedbackScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = SmartLedgerColors.surface)
+            ) {
+                Text(
+                    "本应用尚未对全部机型，以及所有银行和支付软件完成适配，使用中可能会出现漏记或其他问题。我们会根据反馈持续改进，处理结果请留意版本更新说明。目前无法逐封回复邮件，敬请谅解。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SmartLedgerColors.fgSecondary,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(14.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             // 提示卡片
             Card(
@@ -187,33 +205,38 @@ fun FeedbackScreen(
                         return@Button
                     }
                     try {
-                        val subject = "SmartLedger 反馈建议"
-                        val body = buildString {
-                            appendLine("反馈内容：")
-                            appendLine(feedbackText)
-                            if (contactInfo.isNotBlank()) {
-                                appendLine()
-                                appendLine("联系方式：$contactInfo")
-                            }
-                            appendLine()
-                            appendLine("---")
-                            appendLine("设备信息：${android.os.Build.MODEL}")
-                            appendLine("系统版本：Android ${android.os.Build.VERSION.RELEASE}")
-                            appendLine(
-                                "App版本：${com.smartledger.util.UpdateChecker.currentVersionLabel(context)}"
-                            )
-                        }
+                        val body = com.smartledger.util.FeedbackMail.body(
+                            feedback = feedbackText,
+                            contact = contactInfo,
+                            model = android.os.Build.MODEL,
+                            androidRelease = android.os.Build.VERSION.RELEASE,
+                            appVersion = com.smartledger.util.UpdateChecker.currentVersionLabel(context)
+                        )
+                        // 链接里带上标题和正文，附加字段再放一份。只认其中一种的邮箱也不会丢内容。
                         val intent = Intent(Intent.ACTION_SENDTO).apply {
-                            data = Uri.parse("mailto:")
-                            putExtra(Intent.EXTRA_EMAIL, arrayOf("joah45@qq.com"))
-                            putExtra(Intent.EXTRA_SUBJECT, subject)
+                            data = Uri.parse(com.smartledger.util.FeedbackMail.mailtoUri(body))
+                            putExtra(Intent.EXTRA_EMAIL, arrayOf(com.smartledger.util.FeedbackMail.ADDRESS))
+                            putExtra(Intent.EXTRA_SUBJECT, com.smartledger.util.FeedbackMail.SUBJECT)
                             putExtra(Intent.EXTRA_TEXT, body)
                         }
-                        context.startActivity(intent)
+                        val chooser = Intent.createChooser(intent, "选择邮箱应用")
+                        if (context !is android.app.Activity) {
+                            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(chooser)
                     } catch (e: Exception) {
-                        // 如果没有邮件客户端，复制到剪贴板
+                        val body = com.smartledger.util.FeedbackMail.body(
+                            feedback = feedbackText,
+                            contact = contactInfo,
+                            model = android.os.Build.MODEL,
+                            androidRelease = android.os.Build.VERSION.RELEASE,
+                            appVersion = com.smartledger.util.UpdateChecker.currentVersionLabel(context)
+                        )
                         val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        val clip = android.content.ClipData.newPlainText("feedback", "joah45@qq.com\n$feedbackText")
+                        val clip = android.content.ClipData.newPlainText(
+                            "feedback",
+                            "${com.smartledger.util.FeedbackMail.ADDRESS}\n$body"
+                        )
                         clipboard.setPrimaryClip(clip)
                         Toast.makeText(context, "已复制邮箱和反馈内容到剪贴板", Toast.LENGTH_LONG).show()
                     }
@@ -230,7 +253,14 @@ fun FeedbackScreen(
                 Text("发送邮件", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Text(
+                text = "将列出手机上的邮箱应用，请选择用来发送的那一个",
+                style = MaterialTheme.typography.bodySmall,
+                color = SmartLedgerColors.fgSecondary,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 }

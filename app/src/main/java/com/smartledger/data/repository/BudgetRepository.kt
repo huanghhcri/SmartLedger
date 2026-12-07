@@ -18,8 +18,14 @@ class BudgetRepository(private val dao: BudgetDao) {
     suspend fun insertCategoryBudget(categoryBudget: CategoryBudget): Long =
         dao.insertCategoryBudget(categoryBudget)
 
+    suspend fun updateCategoryBudget(categoryBudget: CategoryBudget) =
+        dao.updateCategoryBudget(categoryBudget)
+
     suspend fun deleteCategoryBudget(categoryBudget: CategoryBudget) =
         dao.deleteCategoryBudget(categoryBudget)
+
+    suspend fun findCategoryBudget(budgetId: Long, categoryId: Long): CategoryBudget? =
+        dao.findCategoryBudget(budgetId, categoryId)
 
     fun getCategoryBudgets(budgetId: Long): Flow<List<CategoryBudget>> =
         dao.getCategoryBudgets(budgetId)
