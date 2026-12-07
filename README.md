@@ -53,8 +53,6 @@
 |------|------|------|------|
 | ![](screenshots/home.png) | ![](screenshots/record.png) | ![](screenshots/statistics.png) | ![](screenshots/profile.png) |
 
-> 若仓库中暂无截图，可本地运行后自行补充到 `screenshots/` 目录。
-
 ## 🚀 安装方式
 
 ### 方式一：下载 APK（推荐）
