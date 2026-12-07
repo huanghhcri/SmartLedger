@@ -1,6 +1,7 @@
 # SmartLedger 智能记账
 
 [![Latest Release](https://img.shields.io/github/v/release/huanghhcri/SmartLedger?label=release)](https://github.com/huanghhcri/SmartLedger/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/huanghhcri/SmartLedger/total)](https://github.com/huanghhcri/SmartLedger/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-green.svg)](https://github.com/huanghhcri/SmartLedger)
 
