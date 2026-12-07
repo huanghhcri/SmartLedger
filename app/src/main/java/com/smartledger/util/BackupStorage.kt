@@ -25,6 +25,7 @@ object BackupStorage {
     private const val RELATIVE_DIR = "SmartLedger"
     /** MediaStore RELATIVE_PATH，须为编译期常量拼接形式 */
     private const val DOWNLOADS_REL = "Download/SmartLedger"
+    private const val THIRTY_DAYS_MS = 30L * 24 * 60 * 60 * 1000
 
     data class Entry(
         val fileName: String,
@@ -73,6 +74,7 @@ object BackupStorage {
                     values.put(MediaStore.MediaColumns.IS_PENDING, 0)
                     resolver.update(uri, values, null, null)
                     Log.d(TAG, "Wrote MediaStore backup: $fileName")
+                    pruneOlderThan(context)
                     return uri
                 }
             } catch (e: Exception) {
@@ -82,6 +84,7 @@ object BackupStorage {
 
         val file = resolveWritableFile(context, fileName) ?: return null
         FileWriter(file).use { it.write(csvContent) }
+        pruneOlderThan(context)
         return androidx.core.content.FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -183,6 +186,36 @@ object BackupStorage {
     }
 
     fun findLatest(context: Context): Entry? = listBackups(context).firstOrNull()
+
+    /** 备份写入成功后调用：删除早于 30 天的备份，手机上只留近一个月。 */
+    fun pruneOlderThan(context: Context, maxAgeMs: Long = THIRTY_DAYS_MS) {
+        val cutoff = System.currentTimeMillis() - maxAgeMs
+        val stale = listBackups(context).filter { it.dateMs in 1 until cutoff }
+        for (entry in stale) {
+            deleteEntry(context, entry)
+        }
+        if (stale.isNotEmpty()) {
+            Log.d(TAG, "Pruned ${stale.size} backups older than 30 days")
+        }
+    }
+
+    fun deleteEntry(context: Context, entry: Entry) {
+        try {
+            entry.contentUri?.let { context.contentResolver.delete(it, null, null) }
+        } catch (_: Exception) {
+        }
+        try {
+            entry.file?.delete()
+        } catch (_: Exception) {
+        }
+        deleteMediaByName(context, entry.fileName)
+        appFileDirs(context).forEach { dir ->
+            try {
+                File(dir, entry.fileName).delete()
+            } catch (_: Exception) {
+            }
+        }
+    }
 
     fun formatDate(ms: Long): String =
         SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date(ms))

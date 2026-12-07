@@ -63,6 +63,7 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
 
     fun loadBackupHistory() {
         viewModelScope.launch(Dispatchers.IO) {
+            com.smartledger.util.BackupStorage.pruneOlderThan(context)
             val entries = com.smartledger.util.BackupStorage.listBackups(context)
             _backupHistory.value = entries.map { e ->
                 BackupInfo(
@@ -120,13 +121,12 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
     fun deleteBackup(info: BackupInfo) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                if (info.entry.contentUri != null) {
-                    context.contentResolver.delete(info.entry.contentUri, null, null)
-                }
-                info.entry.file?.delete()
-                // 清理各目录同名文件
-                com.smartledger.util.BackupStorage.appFileDirs(context).forEach { dir ->
-                    File(dir, info.fileName).delete()
+                if (info.entry.contentUri != null || info.entry.file != null) {
+                    com.smartledger.util.BackupStorage.deleteEntry(context, info.entry)
+                } else {
+                    com.smartledger.util.BackupStorage.appFileDirs(context).forEach { dir ->
+                        File(dir, info.fileName).delete()
+                    }
                 }
             } catch (_: Exception) {
             }

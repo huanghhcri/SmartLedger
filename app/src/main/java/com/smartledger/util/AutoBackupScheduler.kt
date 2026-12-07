@@ -47,6 +47,7 @@ class AutoBackupWorker(
     override suspend fun doWork(): Result {
         return try {
             val uri = CsvExporter.export(applicationContext)
+            com.smartledger.util.BackupStorage.pruneOlderThan(applicationContext)
             if (uri != null) {
                 Log.d("AutoBackup", "Backup completed: $uri")
             } else {

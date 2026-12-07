@@ -196,7 +196,7 @@ fun SettingsScreen(
                         SwitchItem(
                             icon = Icons.Outlined.Download,
                             label = "自动备份",
-                            description = "每周自动备份一次数据",
+                            description = "每周自动备份一次，只保留近 30 天的备份文件",
                             checked = autoBackupEnabled,
                             onCheckedChange = { enabled ->
                                 autoBackupEnabled = enabled
