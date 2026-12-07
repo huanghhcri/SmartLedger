@@ -183,7 +183,9 @@ class SmsReceiver : BroadcastReceiver() {
                         paymentMethod = bankName,
                         note = null,
                         categories = categories,
-                        type = type
+                        type = type,
+                        channelHint = channelHint,
+                        extraText = body.take(120)
                     )
                 } catch (e: Exception) {
                     Log.e(TAG, "SMS categorize failed", e)

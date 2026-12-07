@@ -33,7 +33,7 @@ object SmartCategorizer {
         CategoryRule(
             categoryName = "交通",
             keywords = listOf(
-                "滴滴", "高德", "打车", "出租车", "地铁", "公交", "一卡通",
+                "滴滴", "高德", "打车", "出租车", "地铁", "公交", "轨道交通", "一卡通",
                 "加油", "加油站", "中石油", "中石化", "壳牌", "停车",
                 "高速", "ETC", "过路费", "火车", "12306", "机票", "携程",
                 "飞猪", "去哪儿", "同程", "哈啰", "青桔", "美团单车",
@@ -76,6 +76,7 @@ object SmartCategorizer {
             categoryName = "居住",
             keywords = listOf(
                 "物业", "物业费", "水电", "电费", "水费", "燃气", "天然气",
+                "国家电网", "供电", "水务",
                 "房租", "租金", "房贷", "贷款", "还款",
                 "装修", "家具", "家电", "建材", "五金",
                 "家政", "保洁", "维修", "管道", "开锁"
@@ -127,6 +128,21 @@ object SmartCategorizer {
     // 特殊支付方式推断
     // ═══════════════════════════════════════════════════════
 
+    private val incomeRules = listOf(
+        CategoryRule("工资", listOf("工资", "奖金", "报销", "薪资")),
+        CategoryRule("红包", listOf("红包")),
+        CategoryRule("理财", listOf("利息", "理财", "余额宝", "基金", "收益")),
+        CategoryRule("转账", listOf("转入", "转账"))
+    )
+
+    /** 没有店名时，只有这些收银台本身就能说明是购物。微信、支付宝、抖音不行。 */
+    private val channelCategory = mapOf(
+        "京东" to "购物",
+        "淘宝" to "购物",
+        "天猫" to "购物",
+        "拼多多" to "购物"
+    )
+
     private val paymentMethodHints = mapOf(
         "滴滴出行" to "交通",
         "花小猪" to "交通",
@@ -155,11 +171,13 @@ object SmartCategorizer {
         paymentMethod: String?,
         note: String?,
         categories: List<Category>,
-        type: String = "expense"
+        type: String = "expense",
+        channelHint: String? = null,
+        extraText: String? = null
     ): Long? {
-        // 关键词只匹配商户/备注，不要把「微信/支付宝/抖音」等支付渠道拼进去
+        // 关键词匹配商户、备注和通知原文。不要把「微信/支付宝」这种渠道名拼进去。
         val text = buildString {
-            merchant?.let { append(it).append(" ") }
+            merchant?.let { append(it).append(' ') }
             note?.let { append(it) }
         }.lowercase()
 
@@ -169,37 +187,70 @@ object SmartCategorizer {
             return savedCategoryId
         }
 
-        if (text.isNotBlank()) {
-            // 1. 先按商户/备注关键词匹配
-            for (rule in categoryRules) {
-                if (rule.matches(text)) {
-                    val category = categories.find {
-                        it.name == rule.categoryName && it.type == type
-                    }
-                    if (category != null) {
-                        return category.id
-                    }
-                }
+        val rules = if (type == "income") incomeRules else categoryRules
+        val categoryName = longestKeyword(rules, text, extraText)
+        if (categoryName != null) {
+            findCategory(categories, categoryName, type)?.let { return it }
+        }
+
+        // 店名对不上时，京东/淘宝/天猫这类收银台本身就是购物
+        if (type == "expense") {
+            val hinted = channelCategory[channelHint?.trim()]
+            if (hinted != null) {
+                findCategory(categories, hinted, type)?.let { return it }
             }
         }
 
-        // 2. 仅用支付方式专属提示（不含渠道名本身）
+        // 仅用支付方式专属提示（不含渠道名本身）
         val method = paymentMethod?.lowercase().orEmpty()
         if (method.isNotBlank()) {
             for ((hint, categoryName) in paymentMethodHints) {
                 if (method.contains(hint.lowercase())) {
-                    val category = categories.find {
-                        it.name == categoryName && it.type == type
-                    }
-                    if (category != null) {
-                        return category.id
-                    }
+                    findCategory(categories, categoryName, type)?.let { return it }
                 }
             }
         }
 
-        // 3. 未匹配到任何分类 → 返回"其他"
         return categories.find { it.name == "其他" && it.type == type }?.id
+    }
+
+    private fun findCategory(categories: List<Category>, name: String, type: String): Long? {
+        return categories.find { it.name == name && it.type == type }?.id
+    }
+
+    /** 同时命中多个词时用更长的那个，避免「美团单车」被「美团」收成餐饮。 */
+    private fun longestKeyword(
+        rules: List<CategoryRule>,
+        text: String,
+        extraText: String?
+    ): String? {
+        var bestName: String? = null
+        var bestLength = 0
+        val extra = stripChannelWords(extraText).lowercase()
+        for (rule in rules) {
+            for (keyword in rule.keywords) {
+                val key = keyword.lowercase()
+                if (key.length <= bestLength) continue
+                val inMerchant = text.contains(key)
+                // 原文里不用单字，避免「支付宝」里的「包」被当成购物
+                val inExtra = key.length >= 2 && extra.contains(key)
+                if (inMerchant || inExtra) {
+                    bestName = rule.categoryName
+                    bestLength = key.length
+                }
+            }
+        }
+        return bestName
+    }
+
+    private fun stripChannelWords(text: String?): String {
+        val source = text?.trim().orEmpty()
+        if (source.isEmpty()) return ""
+        var value = source
+        for (word in listOf("支付宝", "微信支付", "财付通", "云闪付", "抖音支付", "京东支付", "网银在线")) {
+            value = value.replace(word, " ")
+        }
+        return value
     }
 
     fun init(context: Context) {
@@ -236,11 +287,5 @@ object SmartCategorizer {
     private data class CategoryRule(
         val categoryName: String,
         val keywords: List<String>
-    ) {
-        fun matches(text: String): Boolean {
-            return keywords.any { keyword ->
-                text.contains(keyword.lowercase())
-            }
-        }
-    }
+    )
 }

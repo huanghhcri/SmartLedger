@@ -313,6 +313,7 @@ object DedupHelper {
             note = existing.note,
             categories = categories,
             type = existing.type,
+            channelHint = incomingChannelHint,
         )
         val categoryId = upgradedCategoryId(existing.categoryId, suggested, categories)
         val noticeKey = appendNoticeKeys(

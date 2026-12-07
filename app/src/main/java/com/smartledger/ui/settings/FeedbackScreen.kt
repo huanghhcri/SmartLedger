@@ -89,25 +89,7 @@ fun FeedbackScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = SmartLedgerColors.surface)
-            ) {
-                Text(
-                    "本应用尚未对全部机型，以及所有银行和支付软件完成适配，使用中可能会出现漏记或其他问题。我们会根据反馈持续改进，处理结果请留意版本更新说明。目前无法逐封回复邮件，敬请谅解。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SmartLedgerColors.fgSecondary,
-                    lineHeight = 18.sp,
-                    modifier = Modifier.padding(14.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             // 提示卡片
             Card(
@@ -254,13 +236,14 @@ fun FeedbackScreen(
             }
 
             Text(
-                text = "将列出手机上的邮箱应用，请选择用来发送的那一个",
+                text = "本应用尚未对全部机型，以及所有银行和支付软件完成适配，使用中可能会出现漏记或其他问题。我们会根据反馈持续改进，处理结果请留意版本更新说明。目前无法逐封回复邮件，敬请谅解。",
                 style = MaterialTheme.typography.bodySmall,
                 color = SmartLedgerColors.fgSecondary,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp)
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }

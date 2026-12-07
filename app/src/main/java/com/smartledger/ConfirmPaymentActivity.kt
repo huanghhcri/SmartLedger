@@ -331,7 +331,8 @@ class ConfirmPaymentActivity : ComponentActivity() {
                         paymentMethod = pending.paymentMethod,
                         note = null,
                         categories = categories,
-                        type = type
+                        type = type,
+                        channelHint = pending.channelHint
                     )
                 } catch (_: Exception) {
                 }

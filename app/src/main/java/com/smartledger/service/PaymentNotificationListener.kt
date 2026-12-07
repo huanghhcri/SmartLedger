@@ -484,7 +484,9 @@ class PaymentNotificationListener : NotificationListenerService() {
                 paymentMethod = parsed.paymentMethod,
                 note = null,
                 categories = categories,
-                type = parsed.type
+                type = parsed.type,
+                channelHint = parsed.channelHint,
+                extraText = parsed.rawSnippet
             )
         } catch (e: Exception) {
             Log.e(TAG, "Auto categorize failed", e)
