@@ -203,8 +203,15 @@ class PaymentNotificationListener : NotificationListenerService() {
         Log.d(TAG, "Content: $content")
         Log.d(TAG, "Combined text: $text")
 
-        // 白条 / 花呗 / 借呗 / 金条等信贷支付：不记账
+        // 白条 / 花呗 / 抖音月付等信贷支付：不记账，并记住金额以便忽略对应退款
         if (NotificationParser.isCreditProductPayment(text)) {
+            val isRefund = text.contains("退款") || text.contains("退回") || text.contains("退至")
+            if (!isRefund) {
+                val cents = NotificationParser.looseAmountCents(text)
+                if (cents != null) {
+                    SkippedCreditStore.remember(applicationContext, packageName, cents)
+                }
+            }
             Log.d(TAG, "Credit product payment, skip: $text")
             return
         }
@@ -299,6 +306,16 @@ class PaymentNotificationListener : NotificationListenerService() {
             "Parsed: amount=${parsed.amount}, merchant=${parsed.merchant}, " +
                 "method=${parsed.paymentMethod}, type=${parsed.type}, confidence=${parsed.confidence}"
         )
+
+        val amountCents = com.smartledger.util.CurrencyUtil.toCents(parsed.amount)
+        if (parsed.type == "income" &&
+            (text.contains("退款") || text.contains("退回")) &&
+            SkippedCreditStore.consumeRefund(applicationContext, packageName, amountCents)
+        ) {
+            noticeKeys.forEach { ProcessedNoticeStore.mark(applicationContext, it) }
+            Log.d(TAG, "Refund matches skipped credit payment, skip: $text")
+            return
+        }
 
         // 调试模式下弹出提示（文案与主页语气一致）
         if (isDebugEnabled()) {

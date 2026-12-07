@@ -292,7 +292,8 @@ object NotificationParser {
     )
 
     private val creditProductKeywords = listOf(
-        "白条", "花呗", "借呗", "金条", "信用购", "有钱花", "分期乐", "任性付"
+        "白条", "花呗", "借呗", "金条", "信用购", "有钱花", "分期乐", "任性付",
+        "抖音月付", "先用后付"
     )
 
     /** 电商 / 营销类 App：易把「省钱金额」等误当成支付 */
@@ -494,16 +495,18 @@ object NotificationParser {
     }
 
     /**
-     * 是否为白条/花呗等信贷支付（应跳过记账）。
+     * 是否为白条/花呗/抖音月付等信贷支付或对应退款（应跳过记账）。
      * 使用【工商银行储蓄卡】等真实银行卡支付不会命中。
+     * 退款通知常只写「退回白条 / 退至花呗」，没有「支付」「消费」。
      */
     fun isCreditProductPayment(text: String): Boolean {
-        // 【】内写明信贷工具
+        if (Regex("退(回|至|到).{0,12}(白条|花呗|借呗|金条|抖音月付|先用后付|信用购)").containsMatchIn(text)) {
+            return true
+        }
         Regex("【([^】]+)】").findAll(text).forEach { m ->
             val tool = m.groupValues[1]
             if (creditProductKeywords.any { tool.contains(it) }) return true
         }
-        // 明确「用白条/花呗支付」且未出现银行卡/储蓄卡/尾号卡
         val hasBankCard = text.contains("储蓄卡") || text.contains("借记卡") ||
             text.contains("信用卡") || text.contains("银行卡") ||
             Regex("尾号\\d{4}").containsMatchIn(text) ||
@@ -512,11 +515,30 @@ object NotificationParser {
 
         val creditPayHints = listOf(
             "白条支付", "使用白条", "花呗支付", "使用花呗",
-            "借呗", "金条支付", "使用金条", "信用购"
+            "借呗", "金条支付", "使用金条", "信用购",
+            "抖音月付", "先用后付"
         )
-        return creditPayHints.any { text.contains(it) } ||
-            (creditProductKeywords.any { text.contains(it) } &&
-                (text.contains("支付") || text.contains("付款") || text.contains("消费")))
+        if (creditPayHints.any { text.contains(it) }) return true
+        val aboutMoney = text.contains("支付") || text.contains("付款") || text.contains("消费") ||
+            text.contains("退款") || text.contains("退回") || text.contains("退至")
+        return creditProductKeywords.any { text.contains(it) } && aboutMoney
+    }
+
+    /** 从信贷/退款通知里取一笔金额（分）。没有明确金额时返回 null。 */
+    fun looseAmountCents(text: String): Long? {
+        val patterns = listOf(
+            Regex("(?:支付|消费|退款|退回|金额)\\s*[¥￥]?\\s*(\\d+(?:\\.\\d{1,2})?)"),
+            Regex("[¥￥]\\s*(\\d+(?:\\.\\d{1,2})?)"),
+            Regex("(\\d+(?:\\.\\d{1,2})?)\\s*元")
+        )
+        for (pattern in patterns) {
+            val raw = pattern.find(text)?.groupValues?.getOrNull(1) ?: continue
+            val value = raw.toDoubleOrNull() ?: continue
+            if (value > 0 && value < 10_000_000) {
+                return com.smartledger.util.CurrencyUtil.toCents(value)
+            }
+        }
+        return null
     }
 
     // ═══════════════════════════════════════════════════════
