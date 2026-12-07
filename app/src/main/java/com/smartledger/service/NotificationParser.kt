@@ -90,6 +90,8 @@ object NotificationParser {
     // 支付宝
     // ═══════════════════════════════════════════════════════
     private val alipayExpensePatterns = listOf(
+        Regex("有一笔([\\d.]+)元"),                 // 你在友宝有一笔5.29元的免密/自动扣款支付
+        Regex("支付了([\\d.]+)元"),                 // 小荷包：支付了43.00元
         Regex("付款([\\d.]+)元"),
         Regex("成功付款([\\d.]+)"),
         Regex("向(.+?)付款([\\d.]+)元"),
@@ -104,6 +106,9 @@ object NotificationParser {
     )
 
     private val alipayIncomePatterns = listOf(
+        Regex("收到一笔([\\d.]+)元"),               // 你收到一笔87.20元退款
+        Regex("一笔([\\d.]+)元退款"),
+        Regex("收到退款([\\d.]+)元"),
         Regex("退款([\\d.]+)元"),
         Regex("退款.*?([\\d.]+)元"),
         Regex("到账([\\d.]+)元"),
@@ -278,6 +283,7 @@ object NotificationParser {
     private val merchantPatterns = listOf(
         Regex("商户[：:]\\s*(.+?)(?:\\s|$)"),
         Regex("收款方[：:]\\s*(.+?)(?:\\s|$)"),
+        Regex("你在(.+?)有一笔"),
         Regex("向(.+?)付款"),
         Regex("在(.+?)消费"),
         Regex("于(.+?)消费"),
@@ -350,9 +356,14 @@ object NotificationParser {
         if (text.contains("支付宝") && (
                 text.contains("付款") || text.contains("成功付款") ||
                     text.contains("的支出") || text.contains("的收入") ||
-                    text.contains("退款")
+                    text.contains("退款") || text.contains("免密") ||
+                    text.contains("自动扣款") || text.contains("支付了") ||
+                    text.contains("小荷包")
                 )
         ) {
+            return true
+        }
+        if (text.contains("免密") || text.contains("自动扣款") || text.contains("支付了")) {
             return true
         }
         // 退款入账（排除提现提醒）
@@ -820,6 +831,9 @@ object NotificationParser {
             }
         }
         // 电商收银台默认商户
+        if (merchant.isNullOrBlank() && rawText.contains("小荷包")) {
+            merchant = "小荷包"
+        }
         if (merchant.isNullOrBlank() && isShoppingApp(packageName)) {
             merchant = when {
                 packageName.contains("jingdong") || packageName.contains("jd.") ||

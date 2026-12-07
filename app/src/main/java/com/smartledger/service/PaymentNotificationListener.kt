@@ -347,6 +347,23 @@ class PaymentNotificationListener : NotificationListenerService() {
                     }
 
                     val amountCents = com.smartledger.util.CurrencyUtil.toCents(parsed.amount)
+                    if (DedupHelper.skipCoveredCombinedSummary(
+                            dao, text, parsed.type, amountCents, bookedAt
+                        )
+                    ) {
+                        noticeKeys.forEach { ProcessedNoticeStore.mark(applicationContext, it) }
+                        Log.d(TAG, "Skip combined-payment summary covered by parts: ${parsed.amount}")
+                        return@exclusive
+                    }
+                    DedupHelper.removeSummariesNowCovered(
+                        dao,
+                        text,
+                        parsed.type,
+                        parsed.paymentMethod,
+                        parsed.channelHint,
+                        amountCents,
+                        bookedAt,
+                    )
                     val duplicate = DedupHelper.findDuplicate(
                         dao,
                         amountCents,
@@ -424,7 +441,12 @@ class PaymentNotificationListener : NotificationListenerService() {
                         }
                     }
 
-                    insertAutoTransaction(db, parsed, bookedAt, noticeKeys)
+                    val storedKeys = if (DedupHelper.isCombinedSummaryText(text)) {
+                        noticeKeys + DedupHelper.AGG_TOKEN
+                    } else {
+                        noticeKeys
+                    }
+                    insertAutoTransaction(db, parsed, bookedAt, storedKeys)
                     noticeKeys.forEach { ProcessedNoticeStore.mark(applicationContext, it) }
                 }
                 val pendingId = confirmId

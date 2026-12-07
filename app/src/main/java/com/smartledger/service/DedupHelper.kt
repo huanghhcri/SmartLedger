@@ -506,6 +506,78 @@ object DedupHelper {
         "京东" to 3, "淘宝" to 3, "天猫" to 3,
         "抖音" to 2,
     )
+
+    const val AGG_TOKEN = "agg:1"
+
+    /** 支付宝订单总额通知。组合支付时它和各资金来源的明细是同一笔。 */
+    fun isCombinedSummaryText(text: String): Boolean {
+        return Regex("你收到一笔[\\d.]+元").containsMatchIn(text) ||
+            Regex("你有一笔[\\d.]+元的退款").containsMatchIn(text)
+    }
+
+    fun legsCoverSummary(summaryCents: Long, legCents: List<Long>): Boolean {
+        return legCents.size >= 2 && legCents.sum() == summaryCents
+    }
+
+    /**
+     * 明细已经凑满订单总额时，不再把「你收到一笔 XX 元退款」再记一次。
+     * @return true 表示这笔总额通知应当跳过
+     */
+    suspend fun skipCoveredCombinedSummary(
+        dao: TransactionDao,
+        rawText: String,
+        type: String,
+        amountCents: Long,
+        eventTime: Long,
+    ): Boolean {
+        if (!isCombinedSummaryText(rawText)) return false
+        val legs = fundingLegs(dao, type, eventTime)
+        return legsCoverSummary(amountCents, legs.map { CurrencyUtil.toCents(it.amount) })
+    }
+
+    /** 总额先入账、明细后到时，删掉已被明细凑满的那条总额。 */
+    suspend fun removeSummariesNowCovered(
+        dao: TransactionDao,
+        rawText: String,
+        type: String,
+        paymentMethod: String?,
+        channelHint: String?,
+        amountCents: Long,
+        eventTime: Long,
+    ) {
+        if (isCombinedSummaryText(rawText)) return
+        if (channelHint != "支付宝" && paymentMethod != "支付宝") return
+        val legs = fundingLegs(dao, type, eventTime)
+        if (legs.isEmpty()) return
+        val sum = legs.sumOf { CurrencyUtil.toCents(it.amount) } + amountCents
+        val start = eventTime - CROSS_CHECKOUT_WINDOW_MS
+        val end = eventTime + CROSS_CHECKOUT_WINDOW_MS
+        dao.getByTimeRangeOnce(start, end)
+            .filter {
+                it.type == type &&
+                    it.notificationKey.orEmpty().contains(AGG_TOKEN) &&
+                    CurrencyUtil.toCents(it.amount) == sum
+            }
+            .forEach { dao.delete(it) }
+    }
+
+    private suspend fun fundingLegs(
+        dao: TransactionDao,
+        type: String,
+        eventTime: Long,
+    ): List<Transaction> {
+        val start = eventTime - CROSS_CHECKOUT_WINDOW_MS
+        val end = eventTime + CROSS_CHECKOUT_WINDOW_MS
+        return dao.getByTimeRangeOnce(start, end).filter { tx ->
+            tx.type == type && isCombinedFundingLeg(tx)
+        }
+    }
+
+    private fun isCombinedFundingLeg(tx: Transaction): Boolean {
+        val key = tx.notificationKey.orEmpty()
+        if (key.split(',').any { it.trim() == AGG_TOKEN }) return false
+        return key.contains("ch:支付宝") || tx.paymentMethod == "支付宝"
+    }
 }
 
 
