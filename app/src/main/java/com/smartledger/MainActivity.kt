@@ -28,6 +28,7 @@ import com.smartledger.ui.home.HomeScreen
 import com.smartledger.ui.home.SearchScreen
 import com.smartledger.ui.home.SearchViewModel
 import com.smartledger.ui.components.SmartLedgerDialog
+import com.smartledger.ui.components.UpdatePromptContent
 import com.smartledger.ui.navigation.Screen
 import com.smartledger.ui.navigation.bottomNavItems
 import com.smartledger.ui.profile.ProfileScreen
@@ -635,8 +636,19 @@ fun MainApp() {
                 onDismissRequest = { dismissUpdateDialog(info) },
                 iconTint = SmartLedgerColors.accent,
                 title = "发现新版本 ${info.versionName}",
-                text = info.releaseNotes.ifBlank { "有新版本可用，建议更新。" },
+                text = null,
                 scrollable = true,
+                content = {
+                    UpdatePromptContent(
+                        currentVersion = com.smartledger.util.UpdateChecker.currentVersionLabel(context),
+                        latestVersion = info.versionName,
+                        releaseNotes = info.releaseNotes,
+                        stronglyRecommend = com.smartledger.util.UpdateChecker.isFarBehind(
+                            com.smartledger.util.UpdateChecker.currentVersionLabel(context),
+                            info.versionName,
+                        ),
+                    )
+                },
                 confirmText = if (info.apkUrl.isNullOrBlank()) "前往下载页" else "应用内下载",
                 onConfirm = {
                     if (info.apkUrl.isNullOrBlank()) {

@@ -18,6 +18,8 @@ data class ParsedPayment(
     val uncertainReason: String? = null,
     /** 通知原文片段，确认页展示 */
     val rawSnippet: String? = null,
+    /** 金额被截断或不够明确，不能按解析值静默入账 */
+    val amountUnclear: Boolean = false,
     /**
      * 银行/短信正文里点明的收银台：微信、支付宝、京东、抖音、云闪付。
      * 收银台通知自身通常为 null，或与 [paymentMethod] 相同。
@@ -39,7 +41,14 @@ object NotificationParser {
      * 金额捕获：整数或最多两位小数；兼容千分位逗号（6,064.76）与末尾「35....」截断。
      * 勿把「动账」单独当作支出词：工行「动账通知…收入(工资)」会误判成支出。
      */
-    private const val AMOUNT = "([\\d,]+(?:\\.[\\d]{1,2})?)"
+    private const val AMOUNT = "(\\d[\\d,]*(?:\\.[\\d]{1,2})?)"
+
+    /**
+     * 主语是你/您，且中间不能跨过句读。
+     * 「你于12月7日支付了35元」算，「你有新消息，小编支付了100元」不算。
+     */
+    private const val PAID_BY_USER = "(?:你|您)(?:于|在)?[^，,。！？!?；;]{0,48}支付了"
+    private const val USER_PAID = "$PAID_BY_USER\\s*$AMOUNT\\s*元"
 
     // ═══════════════════════════════════════════════════════
     // 支出关键词
@@ -62,101 +71,114 @@ object NotificationParser {
     // 微信支付
     // ═══════════════════════════════════════════════════════
     private val wechatExpensePatterns = listOf(
-        Regex("付款[￥¥]([\\d.]+)"),
-        Regex("向(.+?)付款[￥¥]([\\d.]+)"),
-        Regex("一笔([\\d.]+)元的支出"),
-        Regex("已支付[￥¥]([\\d.]+)"),              // 已支付¥0.01 / [2条]微信支付：已支付¥648.00
-        Regex("微信支付[：:]\\s*已支付[￥¥]([\\d.]+)"),
-        Regex("支付[￥¥]([\\d.]+)"),                 // 支付¥0.01（须带￥/¥，避免「支付5元干饭」类）
-        Regex("微信支付.*?已支付[￥¥]([\\d.]+)"),
+        Regex("付款[￥¥]$AMOUNT"),
+        Regex("向(.+?)付款[￥¥]$AMOUNT"),
+        Regex("一笔${AMOUNT}元的支出"),
+        Regex("已支付[￥¥]$AMOUNT"),              // 已支付¥0.01 / 已支付￥1,280.00
+        Regex("微信支付[：:]\\s*已支付[￥¥]$AMOUNT"),
+        Regex("支付[￥¥]$AMOUNT"),                 // 支付¥0.01（须带￥/¥，避免「支付5元干饭」类）
+        Regex(USER_PAID),                         // 你于12月7日支付了35元。比裸「支付X元」窄
+        Regex("微信支付.*?已支付[￥¥]$AMOUNT"),
         // 付款码：付款码付款成功 / 付款码已支付¥16.00
-        Regex("付款码.*?已支付[￥¥]([\\d.]+)"),
-        Regex("付款码.*?付款[￥¥]?([\\d.]+)"),
-        Regex("已付款[￥¥]([\\d.]+)"),
-        Regex("付款成功[￥¥]?([\\d.]+)")
+        Regex("付款码.*?已支付[￥¥]$AMOUNT"),
+        Regex("付款码.*?付款[￥¥]?$AMOUNT"),
+        Regex("已付款[￥¥]$AMOUNT"),
+        Regex("付款成功[￥¥]?$AMOUNT")
         // 已移除：支付X元 / 支出X元 / 消费X元 —— 易被公众号营销命中
     )
 
     private val wechatIncomePatterns = listOf(
-        Regex("收款[￥¥]([\\d.]+)"),
-        Regex("退款[￥¥]([\\d.]+)"),
-        Regex("退款.*?[￥¥]([\\d.]+)"),
-        Regex("到账[￥¥]([\\d.]+)"),
-        Regex("收入([\\d.]+)元"),
-        Regex("红包[￥¥]([\\d.]+)")
+        Regex("收到一笔\\s*${AMOUNT}\\s*元"),
+        Regex("一笔${AMOUNT}元的收入"),
+        Regex("收款[￥¥]$AMOUNT"),
+        Regex("退款[￥¥]$AMOUNT"),
+        Regex("退款.*?[￥¥]$AMOUNT"),
+        Regex("到账[￥¥]$AMOUNT"),
+        Regex("收入${AMOUNT}元"),
+        Regex("转账\\s*${AMOUNT}\\s*元"),          // 你收到张三的转账10.00元
+        Regex("红包[￥¥]$AMOUNT")
     )
 
     // ═══════════════════════════════════════════════════════
     // 支付宝
     // ═══════════════════════════════════════════════════════
     private val alipayExpensePatterns = listOf(
-        Regex("有一笔([\\d.]+)元"),                 // 你在友宝有一笔5.29元的免密/自动扣款支付
-        Regex("支付了([\\d.]+)元"),                 // 小荷包：支付了43.00元
-        Regex("付款([\\d.]+)元"),
-        Regex("成功付款([\\d.]+)"),
-        Regex("向(.+?)付款([\\d.]+)元"),
-        Regex("消费([\\d.]+)元"),
-        Regex("一笔([\\d.]+)元的支出"),          // 你有一笔42.75元的支出
-        Regex("支出([\\d.]+)元"),                // 支出42.75元
-        Regex("扣款([\\d.]+)元"),
-        Regex("([\\d.]+)元的支出"),              // 42.75元的支出
-        Regex("支付宝.*?[￥¥]([\\d.]+)"),
-        Regex("[￥¥]([\\d.]+).*支出")             // ¥42.75支出
+        Regex("有一笔${AMOUNT}元"),                 // 你在友宝有一笔5.29元的免密/自动扣款支付
+        Regex("支付了\\s*${AMOUNT}\\s*元"),         // 小荷包：支付了43.00元
+        Regex("付款${AMOUNT}元"),
+        Regex("成功付款$AMOUNT"),
+        Regex("向(.+?)付款${AMOUNT}元"),
+        Regex("消费\\s*${AMOUNT}\\s*元"),
+        Regex("一笔${AMOUNT}元的支出"),          // 你有一笔42.75元的支出
+        Regex("支出${AMOUNT}元"),                // 支出42.75元
+        Regex("扣款${AMOUNT}元"),
+        Regex("${AMOUNT}元的支出"),              // 42.75元的支出
+        Regex("支付宝.*?[￥¥]$AMOUNT"),
+        Regex("[￥¥]$AMOUNT.*支出")             // ¥42.75支出
         // 注意：不要匹配「积分…X元」，领积分/积分到账会被误记为支出
     )
 
     private val alipayIncomePatterns = listOf(
-        Regex("收到一笔([\\d.]+)元"),               // 你收到一笔87.20元退款
-        Regex("一笔([\\d.]+)元退款"),
-        Regex("收到退款([\\d.]+)元"),
-        Regex("退款([\\d.]+)元"),
-        Regex("退款.*?([\\d.]+)元"),
-        Regex("到账([\\d.]+)元"),
-        Regex("收款([\\d.]+)元"),
-        Regex("转入([\\d.]+)元"),
-        Regex("收入([\\d.]+)元"),
-        Regex("一笔([\\d.]+)元的收入"),
-        Regex("红包.*?([\\d.]+)元")
+        Regex("收到一笔${AMOUNT}元"),               // 你收到一笔87.20元退款 / 你收到一笔150元的转账
+        Regex("一笔${AMOUNT}元退款"),
+        Regex("收到退款${AMOUNT}元"),
+        Regex("退款${AMOUNT}元"),
+        Regex("退款.*?${AMOUNT}元"),
+        Regex("到账${AMOUNT}元"),
+        Regex("收款${AMOUNT}元"),
+        Regex("转入${AMOUNT}元"),
+        Regex("收入${AMOUNT}元"),
+        Regex("一笔${AMOUNT}元的收入"),
+        Regex("转账\\s*${AMOUNT}\\s*元"),
+        Regex("红包.*?${AMOUNT}元")
     )
 
     // ═══════════════════════════════════════════════════════
     // 云闪付
     // ═══════════════════════════════════════════════════════
     private val unionpayExpensePatterns = listOf(
-        Regex("消费人民币([\\d.]+)元"),
-        Regex("付款[￥¥]([\\d.]+)"),
-        Regex("支出([\\d.]+)元"),
-        Regex("消费([\\d.]+)元"),
-        Regex("一笔([\\d.]+)元的支出"),
-        Regex("扣款([\\d.]+)元")
+        Regex("消费人民币${AMOUNT}元"),
+        Regex("付款[￥¥]$AMOUNT"),
+        Regex(USER_PAID),
+        Regex("支出${AMOUNT}元"),
+        Regex("消费\\s*${AMOUNT}\\s*元"),
+        Regex("一笔${AMOUNT}元的支出"),
+        Regex("扣款${AMOUNT}元")
     )
 
     private val unionpayIncomePatterns = listOf(
-        Regex("退款.*?([\\d.]+)元"),
-        Regex("到账.*?([\\d.]+)元"),
-        Regex("转入.*?([\\d.]+)元"),
-        Regex("收入([\\d.]+)元"),
-        Regex("收款([\\d.]+)元")
+        Regex("退款.*?${AMOUNT}元"),
+        Regex("到账.*?${AMOUNT}元"),
+        Regex("转入.*?${AMOUNT}元"),
+        Regex("收到一笔\\s*${AMOUNT}\\s*元"),
+        Regex("一笔${AMOUNT}元的收入"),
+        Regex("收入${AMOUNT}元"),
+        Regex("收款${AMOUNT}元"),
+        Regex("转账\\s*${AMOUNT}\\s*元")
     )
 
     // ═══════════════════════════════════════════════════════
     // 抖音（需真机用 logcat PaymentListener 校对）
     // ═══════════════════════════════════════════════════════
     private val douyinExpensePatterns = listOf(
-        Regex("支付[￥¥]([\\d.]+)"),
-        Regex("已支付[￥¥]([\\d.]+)"),
-        Regex("付款[￥¥]([\\d.]+)"),
-        Regex("消费([\\d.]+)元"),
-        Regex("支出([\\d.]+)元"),
-        Regex("订单.*?[￥¥]([\\d.]+)"),
-        Regex("抖音支付.*?[￥¥]([\\d.]+)")
+        Regex("支付[￥¥]$AMOUNT"),
+        Regex("已支付[￥¥]$AMOUNT"),
+        Regex(USER_PAID),
+        Regex("付款[￥¥]$AMOUNT"),
+        Regex("消费\\s*${AMOUNT}\\s*元"),
+        Regex("支出${AMOUNT}元"),
+        Regex("订单.*?[￥¥]$AMOUNT"),
+        Regex("抖音支付.*?[￥¥]$AMOUNT")
     )
 
     private val douyinIncomePatterns = listOf(
-        Regex("退款[￥¥]([\\d.]+)"),
-        Regex("退款.*?[￥¥]([\\d.]+)"),
-        Regex("到账[￥¥]([\\d.]+)"),
-        Regex("收入([\\d.]+)元")
+        Regex("退款[￥¥]$AMOUNT"),
+        Regex("退款.*?[￥¥]$AMOUNT"),
+        Regex("到账[￥¥]$AMOUNT"),
+        Regex("收到一笔\\s*${AMOUNT}\\s*元"),
+        Regex("一笔${AMOUNT}元的收入"),
+        Regex("收入${AMOUNT}元"),
+        Regex("转账\\s*${AMOUNT}\\s*元")
     )
 
     // ═══════════════════════════════════════════════════════
@@ -196,32 +218,32 @@ object NotificationParser {
     // 邮政储蓄银行
     // ═══════════════════════════════════════════════════════
     private val psbcExpensePatterns = listOf(
-        Regex("支出人民币([\\d.]+)元"),
-        Regex("消费人民币([\\d.]+)元"),
-        Regex("扣款人民币([\\d.]+)元"),
-        Regex("支出[￥¥]([\\d.]+)"),
-        Regex("消费[￥¥]([\\d.]+)"),
-        Regex("转出[￥¥]([\\d.]+)"),
-        Regex("支出.*?([\\d.]+)元"),                 // 支出(XXX)0.01元
-        Regex("消费.*?([\\d.]+)元"),
-        Regex("扣款.*?([\\d.]+)元"),
-        Regex("支出([\\d.]+)元"),
-        Regex("消费([\\d.]+)元"),
-        Regex("一笔([\\d.]+)元的支出")
+        Regex("支出人民币${AMOUNT}元"),
+        Regex("消费人民币${AMOUNT}元"),
+        Regex("扣款人民币${AMOUNT}元"),
+        Regex("支出[￥¥]$AMOUNT"),
+        Regex("消费[￥¥]$AMOUNT"),
+        Regex("转出[￥¥]$AMOUNT"),
+        Regex("支出.*?${AMOUNT}元"),                 // 支出(XXX)0.01元
+        Regex("消费.*?${AMOUNT}元"),
+        Regex("扣款.*?${AMOUNT}元"),
+        Regex("支出${AMOUNT}元"),
+        Regex("消费${AMOUNT}元"),
+        Regex("一笔${AMOUNT}元的支出")
     )
 
     private val psbcIncomePatterns = listOf(
-        Regex("收入人民币([\\d.]+)元"),
-        Regex("存入人民币([\\d.]+)元"),
-        Regex("到账人民币([\\d.]+)元"),
-        Regex("转入人民币([\\d.]+)元"),
-        Regex("退款.*?([\\d.]+)元"),
-        Regex("收入[￥¥]([\\d.]+)"),
-        Regex("到账[￥¥]([\\d.]+)"),
-        Regex("收入.*?([\\d.]+)元"),
-        Regex("到账.*?([\\d.]+)元"),
-        Regex("收入([\\d.]+)元"),
-        Regex("到账([\\d.]+)元")
+        Regex("收入人民币${AMOUNT}元"),
+        Regex("存入人民币${AMOUNT}元"),
+        Regex("到账人民币${AMOUNT}元"),
+        Regex("转入人民币${AMOUNT}元"),
+        Regex("退款.*?${AMOUNT}元"),
+        Regex("收入[￥¥]$AMOUNT"),
+        Regex("到账[￥¥]$AMOUNT"),
+        Regex("收入.*?${AMOUNT}元"),
+        Regex("到账.*?${AMOUNT}元"),
+        Regex("收入${AMOUNT}元"),
+        Regex("到账${AMOUNT}元")
     )
 
     // ═══════════════════════════════════════════════════════
@@ -232,24 +254,26 @@ object NotificationParser {
     // ═══════════════════════════════════════════════════════
     // 京东/淘宝等：只认明确支付确认，禁止裸「xxx元 / ¥」以免营销文案误记
     private val jdExpensePatterns = listOf(
-        Regex("使用【.+?】支付([\\d.]+)"),          // 使用【工商银行储蓄卡(7619)】支付16.90
-        Regex("成功支付([\\d.]+)元?"),
-        Regex("付款成功.*?([\\d.]+)元"),
-        Regex("已支付[￥¥]?([\\d.]+)"),
-        Regex("支付成功.*?([\\d.]+)元"),
-        Regex("付款([\\d.]+)元"),
-        Regex("支付([\\d.]+)元")
-        // 不再：支付([\d.]+)、[￥¥]([\d.]+) —— 会吃到「省钱金额已达648.13元」
+        Regex("使用【.+?】支付$AMOUNT"),          // 使用【工商银行储蓄卡(7619)】支付16.90
+        Regex("成功支付${AMOUNT}元?"),
+        Regex("付款成功.*?${AMOUNT}元"),
+        Regex("已支付[￥¥]?$AMOUNT"),
+        Regex("支付成功.*?${AMOUNT}元"),
+        Regex(USER_PAID),
+        Regex("付款${AMOUNT}元"),
+        Regex("支付${AMOUNT}元")
+        // 不再裸匹配「省钱金额已达648.13元」
     )
 
     private val jdIncomePatterns = listOf(
-        Regex("退款成功.*?([\\d.]+)元"),
-        Regex("退款([\\d.]+)元"),
-        Regex("退款.*?([\\d.]+)元")
+        Regex("退款成功.*?${AMOUNT}元"),
+        Regex("退款${AMOUNT}元"),
+        Regex("退款.*?${AMOUNT}元")
         // 不认裸「到账」：提现提醒/未领取打款也会带「到账」
     )
 
     private val bankExpensePatterns = listOf(
+        Regex("扣款人民币${AMOUNT}元"),
         Regex("消费人民币${AMOUNT}元"),
         Regex("使用【.+?】支付$AMOUNT"),
         Regex("支出\\([^)]{0,120}?\\)\\s*$AMOUNT"),
@@ -258,7 +282,9 @@ object NotificationParser {
         Regex("消费[￥¥]$AMOUNT"),
         Regex("交易金额[￥¥]?$AMOUNT"),
         Regex("转出[￥¥]$AMOUNT"),
+        Regex("转出${AMOUNT}元"),
         Regex("扣款[￥¥]$AMOUNT"),
+        Regex("扣款${AMOUNT}元"),
         Regex("支出${AMOUNT}元"),
         Regex("消费${AMOUNT}元"),
         Regex("一笔${AMOUNT}元的支出")
@@ -271,6 +297,8 @@ object NotificationParser {
         Regex("到账人民币${AMOUNT}元"),
         Regex("收入\\([^)]{0,120}\\)\\s*${AMOUNT}元?"),
         Regex("退款.*?${AMOUNT}元"),
+        Regex("转入人民币${AMOUNT}元"),
+        Regex("转入${AMOUNT}元"),
         Regex("转入[￥¥]$AMOUNT"),
         Regex("到账[￥¥]$AMOUNT"),
         Regex("收入${AMOUNT}元"),
@@ -280,8 +308,20 @@ object NotificationParser {
     // ═══════════════════════════════════════════════════════
     // 商户名提取
     // ═══════════════════════════════════════════════════════
+    private val MERCHANT_NOISE = setOf("优惠", "名称", "名", "号", "商户")
+
+    private fun isPlaceholderMerchant(name: String): Boolean {
+        if (name in MERCHANT_NOISE) return true
+        if (name.startsWith("支付") || name.startsWith("付款") ||
+            name.startsWith("收款") || name.startsWith("转账")
+        ) {
+            return true
+        }
+        return Regex("[¥￥]\\s*[\\d,]+").containsMatchIn(name)
+    }
+
     private val merchantPatterns = listOf(
-        Regex("商户[：:]\\s*(.+?)(?:\\s|$)"),
+        Regex("商户(?:名称|名|号)?\\s*[：:]?\\s*([^，,。：:\\s)）]{2,40})"),
         Regex("收款方[：:]\\s*(.+?)(?:\\s|$)"),
         Regex("你在(.+?)有一笔"),
         Regex("向(.+?)付款"),
@@ -298,7 +338,14 @@ object NotificationParser {
     )
 
     private val creditProductKeywords = listOf(
-        "白条", "花呗", "借呗", "金条", "信用购", "有钱花", "分期乐", "任性付",
+        "白条", "花呗", "借呗", "信用购", "有钱花", "分期乐", "任性付",
+        "抖音月付", "先用后付"
+    )
+
+    /** 写明用了哪种信贷。必须先于「正文里出现银行卡」，否则还款提示会把花呗消费救活。 */
+    private val explicitCreditPhrases = listOf(
+        "花呗支付", "使用花呗", "白条支付", "使用白条",
+        "借呗", "金条支付", "使用金条", "京东金条", "信用购",
         "抖音月付", "先用后付"
     )
 
@@ -333,8 +380,8 @@ object NotificationParser {
         if (Regex("付款[￥¥]").containsMatchIn(text)) return true
         if (Regex("支付[￥¥]").containsMatchIn(text)) return true
         if (Regex("向.+?付款[￥¥]").containsMatchIn(text)) return true
-        if (Regex("一笔[\\d.]+元的支出").containsMatchIn(text)) return true
-        if (Regex("一笔[\\d.]+元的收入").containsMatchIn(text)) return true
+        if (Regex("一笔${AMOUNT}元的支出").containsMatchIn(text)) return true
+        if (Regex("一笔${AMOUNT}元的收入").containsMatchIn(text)) return true
         if (Regex("收款[￥¥]").containsMatchIn(text)) return true
         // 付款码：常与「已支付¥xx」或「付款成功」一起出现
         if (text.contains("付款码") && (
@@ -363,7 +410,14 @@ object NotificationParser {
         ) {
             return true
         }
-        if (text.contains("免密") || text.contains("自动扣款") || text.contains("支付了")) {
+        if (text.contains("免密") || text.contains("自动扣款")) return true
+        if (text.contains("小荷包") && text.contains("支付了")) return true
+        if (Regex(PAID_BY_USER).containsMatchIn(text)) return true
+        if (isIncomingTransfer(text)) return true
+        // 金额和「商户」要挨在一起。「商户优惠：消费100元」不是付款。
+        if (Regex("消费\\s*${AMOUNT}\\s*元[，,]\\s*商户").containsMatchIn(text) &&
+            !text.contains("消费满") && !text.contains("消费积分")
+        ) {
             return true
         }
         // 退款入账（排除提现提醒）
@@ -390,6 +444,8 @@ object NotificationParser {
      * 例：京东省钱金额；微信企业号「每天5元干饭」「5元请你吃外卖」
      */
     fun isPromotionalOrNonPayment(text: String): Boolean {
+        // 待领取、本期账单优先于强信号，否则「一笔X元的收入/支出」会把它们短路成入账
+        if (isUncollectedOrBill(text)) return true
         // 银行真实动账优先放行
         if (hasBankLedgerSignal(text)) return false
         if (hasStrongPaymentSignal(text)) return false
@@ -420,14 +476,65 @@ object NotificationParser {
         return false
     }
 
+    /** 好友转入。不含「你向对方转账」。 */
+    fun isIncomingTransfer(text: String): Boolean {
+        if (Regex("收到一笔\\s*${AMOUNT}\\s*元的转账").containsMatchIn(text)) return true
+        if (Regex("收到.{0,12}的转账\\s*${AMOUNT}").containsMatchIn(text)) return true
+        if (Regex("向你转账\\s*${AMOUNT}").containsMatchIn(text)) return true
+        return text.contains("转账收款")
+    }
+
+    /**
+     * 还没到账的领取提醒，或本期账单。真实动账括号（支出(/消费(）不走这里。
+     */
+    private fun isUncollectedOrBill(text: String): Boolean {
+        if (text.contains("支出(") || text.contains("消费(") || text.contains("收入(")) return false
+        if (text.contains("待领取") || text.contains("待提现") || text.contains("本期账单")) return true
+        // 「消费人民币100元，本期待还」是已经发生的消费，不是待还提醒
+        val postedSpend = Regex("(?:消费|支出)\\s*(?:人民币)?\\s*[¥￥]?[\\d,]+").containsMatchIn(text)
+        if (text.contains("待还") && !postedSpend) return true
+        // 「将于某日扣款」还没发生。已支付、支付了、付款成功是已经出去的钱。
+        val alreadyPaid = Regex("支付了|已支付|支付成功|付款成功|成功支付|已付款|免密支付")
+            .containsMatchIn(text)
+        return text.contains("将于") &&
+            (text.contains("扣款") || text.contains("还款")) &&
+            !alreadyPaid
+    }
+
+    /** 退回储蓄卡、信用卡、银行账户的钱要入账，不能被信贷记忆吞掉。 */
+    fun refundLandsInBank(text: String): Boolean {
+        if (text.contains("储蓄卡") || text.contains("借记卡") || text.contains("信用卡") ||
+            text.contains("银行卡") || text.contains("银行账户") || text.contains("银行帐户")
+        ) {
+            return true
+        }
+        if (Regex("尾号\\d{4}").containsMatchIn(text)) return true
+        if (Regex("(?:工行|建行|招行|农行|中行)卡").containsMatchIn(text)) return true
+        return Regex("[\\u4e00-\\u9fff]{2,8}银行(?:账户|帐户|卡)").containsMatchIn(text)
+    }
+
+    /**
+     * 只记住真正花掉的信贷消费。还款、分期、额度提升里的数字不能拿去吞以后的退款。
+     */
+    fun shouldRememberSkippedCredit(text: String): Boolean {
+        if (text.contains("退款") || text.contains("退回") || text.contains("退至")) return false
+        if (text.contains("额度") || text.contains("分期") || text.contains("账单") ||
+            text.contains("待还") || text.contains("还款")
+        ) {
+            return false
+        }
+        return text.contains("支付") || text.contains("消费") || text.contains("付款")
+    }
+
     /** 银行 App / 动账类通知的真实账务信号（防营销误记） */
     fun hasBankLedgerSignal(text: String): Boolean {
         if (text.contains("动账")) return true
         if (text.contains("支出(") || text.contains("收入(") || text.contains("消费(")) return true
         if (text.contains("交易金额") || text.contains("支出人民币") || text.contains("收入人民币")) return true
         if (text.contains("消费人民币") || text.contains("扣款人民币") || text.contains("存入人民币")) return true
-        if (Regex("尾号\\*{0,4}\\d{0,4}.*(?:支出|收入|消费|扣款)").containsMatchIn(text)) return true
-        if (Regex("尾号\\d{4}.*(?:支出|收入|消费|扣款)").containsMatchIn(text)) return true
+        if (text.contains("转入人民币") || text.contains("转出人民币")) return true
+        if (Regex("尾号\\*{0,4}\\d{0,4}.*(?:支出|收入|消费|扣款|转入|转出)").containsMatchIn(text)) return true
+        if (Regex("尾号\\d{4}.*(?:支出|收入|消费|扣款|转入|转出)").containsMatchIn(text)) return true
         if (Regex("(?:支出|收入|消费)\\([^)]*\\)\\s*[\\d]").containsMatchIn(text)) return true
         return false
     }
@@ -461,8 +568,8 @@ object NotificationParser {
         if (Regex("付款\\s*[￥¥]\\s*[\\d.]+").containsMatchIn(text)) return true
         if (Regex("支付\\s*[￥¥]\\s*[\\d.]+").containsMatchIn(text)) return true
         if (Regex("成功付款\\s*[\\d.]+").containsMatchIn(text)) return true
-        if (Regex("一笔[\\d.]+元的支出").containsMatchIn(text)) return true
-        if (Regex("一笔[\\d.]+元的收入").containsMatchIn(text)) return true
+        if (Regex("一笔${AMOUNT}元的支出").containsMatchIn(text)) return true
+        if (Regex("一笔${AMOUNT}元的收入").containsMatchIn(text)) return true
         if (Regex("收款\\s*[￥¥]\\s*[\\d.]+").containsMatchIn(text)) return true
         // 云闪付 / 电商收银台
         if (Regex("使用【.+?】支付\\s*[\\d.]+").containsMatchIn(text)) return true
@@ -502,6 +609,8 @@ object NotificationParser {
         s = sb.toString()
         // 统一常见货币符
         s = s.replace('￥', '¥').replace('＄', '¥')
+        // 全角逗号先换成半角，否则「1，280.00」在金额正则处被截成 1
+        s = s.replace('，', ',')
         return s.trim().replace(Regex("\\s+"), " ")
     }
 
@@ -511,12 +620,16 @@ object NotificationParser {
      * 退款通知常只写「退回白条 / 退至花呗」，没有「支付」「消费」。
      */
     fun isCreditProductPayment(text: String): Boolean {
-        if (Regex("退(回|至|到).{0,12}(白条|花呗|借呗|金条|抖音月付|先用后付|信用购)").containsMatchIn(text)) {
+        if (Regex("退(回|至|到).{0,12}(白条|花呗|借呗|抖音月付|先用后付|信用购)").containsMatchIn(text)) {
             return true
         }
+        // 「金条」只认紧挨着的退回，避免「黄金金条旗舰店」
+        if (Regex("退(回|至|到).{0,2}金条").containsMatchIn(text)) return true
+        if (explicitCreditPhrases.any { text.contains(it) }) return true
         Regex("【([^】]+)】").findAll(text).forEach { m ->
             val tool = m.groupValues[1]
             if (creditProductKeywords.any { tool.contains(it) }) return true
+            if (tool.contains("京东金条") || tool.contains("金条支付") || tool == "金条") return true
         }
         val hasBankCard = text.contains("储蓄卡") || text.contains("借记卡") ||
             text.contains("信用卡") || text.contains("银行卡") ||
@@ -524,12 +637,6 @@ object NotificationParser {
             Regex("【[^】]*银行[^】]*】").containsMatchIn(text)
         if (hasBankCard) return false
 
-        val creditPayHints = listOf(
-            "白条支付", "使用白条", "花呗支付", "使用花呗",
-            "借呗", "金条支付", "使用金条", "信用购",
-            "抖音月付", "先用后付"
-        )
-        if (creditPayHints.any { text.contains(it) }) return true
         val aboutMoney = text.contains("支付") || text.contains("付款") || text.contains("消费") ||
             text.contains("退款") || text.contains("退回") || text.contains("退至")
         return creditProductKeywords.any { text.contains(it) } && aboutMoney
@@ -538,16 +645,16 @@ object NotificationParser {
     /** 从信贷/退款通知里取一笔金额（分）。没有明确金额时返回 null。 */
     fun looseAmountCents(text: String): Long? {
         val patterns = listOf(
-            Regex("(?:支付|消费|退款|退回|金额)\\s*[¥￥]?\\s*(\\d+(?:\\.\\d{1,2})?)"),
-            Regex("[¥￥]\\s*(\\d+(?:\\.\\d{1,2})?)"),
-            Regex("(\\d+(?:\\.\\d{1,2})?)\\s*元")
+            Regex("(?:支付|消费|退款|退回|金额)\\s*[¥￥]?\\s*$AMOUNT"),
+            Regex("[¥￥]\\s*$AMOUNT"),
+            Regex("$AMOUNT\\s*元")
         )
         for (pattern in patterns) {
-            val raw = pattern.find(text)?.groupValues?.getOrNull(1) ?: continue
-            val value = raw.toDoubleOrNull() ?: continue
-            if (value > 0 && value < 10_000_000) {
-                return com.smartledger.util.CurrencyUtil.toCents(value)
-            }
+            val raw = pattern.find(text)?.groupValues?.lastOrNull {
+                it.isNotBlank() && it.first().isDigit()
+            } ?: continue
+            val value = parseAmountToken(raw) ?: continue
+            return com.smartledger.util.CurrencyUtil.toCents(value)
         }
         return null
     }
@@ -613,14 +720,36 @@ object NotificationParser {
             .replace(Regex("【([^】]*?)[(（]\\d{4}[)）]】"), "【$1】")
     }
 
-    /** 从捕获组清洗金额：去掉千分位逗号、以及「35....」尾随点号 */
-    private fun parseAmountToken(raw: String): Double? {
-        val cleaned = raw.trim()
-            .replace(",", "")
-            .replace("，", "")
+    /**
+     * 渠道正则没写到的句式。只认动词后面的金额，不认「限额200元」。
+     */
+    private fun payVerbAmount(maskedText: String): Double? {
+        val pattern = Regex("(?:支付了|有一笔|收到一笔|转账)\\s*${AMOUNT}\\s*元")
+        val raw = pattern.find(maskedText)?.groupValues?.lastOrNull {
+            it.isNotBlank() && it.first().isDigit()
+        } ?: return null
+        return parseAmountToken(raw)
+    }
+
+    /**
+     * 从捕获组清洗金额。千分位必须是「1～3 位 + 每组 3 位」，
+     * 否则 100,20 这种残段不能拼成 10020。没有逗号的 35、1280.00 仍按原样解析。
+     * 末尾多吃进来的半角逗号先去掉，避免「16,」整笔丢掉。
+     */
+    internal fun parseAmountToken(raw: String): Double? {
+        val half = raw.trim()
             .trimEnd('.', '…', '。', ' ')
-        val m = Regex("^(\\d{1,9})(\\.\\d{1,2})?").find(cleaned) ?: return null
-        val value = m.value.toDoubleOrNull() ?: return null
+            .replace('，', ',')
+            .trimEnd(',')
+        val grouped = Regex("^\\d{1,3}(,\\d{3})+(\\.\\d{1,2})?$")
+        val plain = Regex("^\\d{1,9}(\\.\\d{1,2})?$")
+        val normalized = when {
+            grouped.matches(half) -> half.replace(",", "")
+            half.contains(",") -> return null
+            plain.matches(half) -> half
+            else -> return null
+        }
+        val value = normalized.toDoubleOrNull() ?: return null
         if (value <= 0 || value >= 10_000_000) return null
         return value
     }
@@ -720,7 +849,8 @@ object NotificationParser {
             rawText.contains("退款成功") || rawText.contains("退款到账") ||
                 (rawText.contains("退款") && (rawText.contains("元") || rawText.contains("¥") || rawText.contains("￥"))) ||
                 Regex("收款[￥¥]").containsMatchIn(rawText) ||
-                Regex("一笔[\\d.]+元的收入").containsMatchIn(rawText) ||
+                Regex("一笔${AMOUNT}元的收入").containsMatchIn(rawText) ||
+                isIncomingTransfer(rawText) ||
                 (hasBankLedgerSignal(rawText) && (
                     rawText.contains("收入") || rawText.contains("存入") ||
                         rawText.contains("到账") || rawText.contains("转入")
@@ -748,7 +878,11 @@ object NotificationParser {
     // 核心解析
     // ═══════════════════════════════════════════════════════
     fun parse(title: String, content: String, packageName: String): ParsedPayment? {
-        val rawText = normalizeNotificationText("$title $content")
+        val original = "$title $content"
+        // 全角逗号既可能是千分位，也可能是断句。先按千分位解析，但必须让用户确认。
+        val fullwidthCommaBetweenDigits =
+            Regex("[\\d\\uFF10-\\uFF19]，[\\d\\uFF10-\\uFF19]").containsMatchIn(original)
+        val rawText = normalizeNotificationText(original)
 
         if (isCreditProductPayment(rawText)) return null
         if (isPromotionalOrNonPayment(rawText)) return null
@@ -770,9 +904,10 @@ object NotificationParser {
 
         val paymentMethod = identifyPaymentMethod(packageName, rawText)
 
-        // 判断是收入还是支出
-        val isIncome = INCOME_KEYWORDS.any { rawText.contains(it) }
-        val isExpense = EXPENSE_KEYWORDS.any { rawText.contains(it) }
+        // 判断是收入还是支出。收到的转账优先于正文里的「支付」二字。
+        val incomingTransfer = isIncomingTransfer(rawText)
+        val isIncome = incomingTransfer || INCOME_KEYWORDS.any { rawText.contains(it) }
+        val isExpense = !incomingTransfer && EXPENSE_KEYWORDS.any { rawText.contains(it) }
 
         // 如果同时包含收入和支出关键词，优先判断
         val type: String
@@ -788,17 +923,22 @@ object NotificationParser {
         } else if (isIncome && isExpense) {
             // 两者都有：优先看结构「收入(…) / 支出(…) / 工资」，避免动账类文案误判
             when {
+                // 支出( 比「退款处理中」更说明这笔已经是支出
+                rawText.contains("支出(") || rawText.contains("消费(") -> {
+                    type = "expense"
+                    amountPatterns = getExpensePatterns(paymentMethod, packageName)
+                    typeAmbiguous = false
+                }
                 rawText.contains("收入(") || rawText.contains("网上银行收入") ||
+                    rawText.contains("的收入") ||
                     rawText.contains("工资") || rawText.contains("存入") ||
                     rawText.contains("退款") || rawText.contains("退回") ||
-                    (rawText.contains("到账") && !rawText.contains("提现") &&
-                        !rawText.contains("支出(") && !rawText.contains("消费(")) -> {
+                    (rawText.contains("到账") && !rawText.contains("提现")) -> {
                     type = "income"
                     amountPatterns = getIncomePatterns(paymentMethod, packageName)
                     typeAmbiguous = false
                 }
-                rawText.contains("支出(") || rawText.contains("消费(") ||
-                    rawText.contains("扣款") || rawText.contains("转出") -> {
+                rawText.contains("扣款") || rawText.contains("转出") -> {
                     type = "expense"
                     amountPatterns = getExpensePatterns(paymentMethod, packageName)
                     typeAmbiguous = false
@@ -818,7 +958,14 @@ object NotificationParser {
             amountPatterns = getExpensePatterns(paymentMethod, packageName)
         }
 
-        val amountHit = extractAmount(text, amountPatterns, rawText) ?: return null
+        var amountHit = extractAmount(text, amountPatterns, rawText)
+        if (amountHit == null) {
+            // 强信号已经过了，但渠道正则没吃到金额：能对上「支付了/转账」才弹确认。
+            // 「限额200元」对不上这些动词，仍然丢弃。
+            val rescued = payVerbAmount(text)
+            if (rescued == null || !hasStrongPaymentSignal(rawText)) return null
+            amountHit = AmountHit(rescued, isClear = false)
+        }
         val amount = amountHit.value
 
         // 提取商户名（用原文，卡号遮罩不影响商户）
@@ -827,7 +974,8 @@ object NotificationParser {
             val match = pattern.find(rawText)
             if (match != null && match.groupValues.size > 1) {
                 merchant = match.groupValues[1].trim()
-                if (merchant.isNotBlank()) break
+                if (merchant.isNotBlank() && !isPlaceholderMerchant(merchant)) break
+                merchant = null
             }
         }
         // 电商收银台默认商户
@@ -859,9 +1007,11 @@ object NotificationParser {
             }
         }
 
-        val (confidence, reason) = assessConfidence(
+        val assessed = assessConfidence(
             rawText, amountHit.isClear, typeAmbiguous, type
         )
+        val confidence = if (fullwidthCommaBetweenDigits) ParseConfidence.UNCERTAIN else assessed.first
+        val reason = if (fullwidthCommaBetweenDigits) "金额中的逗号需要确认" else assessed.second
 
         // 生成去重key
         val notificationKey = "$packageName:${System.currentTimeMillis() / 10000}:$amount:$type"
@@ -875,6 +1025,7 @@ object NotificationParser {
             confidence = confidence,
             uncertainReason = reason,
             rawSnippet = rawText.take(120),
+            amountUnclear = !amountHit.isClear || fullwidthCommaBetweenDigits,
             channelHint = DedupHelper.walletFromPackage(packageName)
                 ?: DedupHelper.inferChannelHint(rawText),
             notifyOrigin = when {

@@ -17,10 +17,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import android.widget.Toast
 import com.smartledger.data.db.entity.Category
 import com.smartledger.ui.category.CategoryIcons
 import com.smartledger.ui.components.SmartLedgerDialog
@@ -33,6 +35,7 @@ fun BudgetScreen(
     onBack: () -> Unit = {},
     viewModel: BudgetViewModel = viewModel()
 ) {
+    val context = LocalContext.current
     val budget by viewModel.budget.collectAsState()
     val monthExpense by viewModel.monthExpense.collectAsState(initial = 0.0)
     val expenseByCategory by viewModel.expenseByCategory.collectAsState(initial = emptyList())
@@ -114,7 +117,20 @@ fun BudgetScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        val allocated = categoryBudgets.sumOf { it.amountLimit }
+                        val unallocated = totalBudget - allocated
+                        if (budget?.totalExpenseLimit != null || categoryBudgets.isNotEmpty()) {
+                            Text(
+                                text = "已分配 ¥${CurrencyUtil.format(allocated)} · 未分配 ¥${CurrencyUtil.format(unallocated)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (unallocated >= 0) SmartLedgerColors.fgSecondary else SmartLedgerColors.expense
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                        } else {
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -126,7 +142,7 @@ fun BudgetScreen(
                                 color = SmartLedgerColors.fgSecondary
                             )
                             Text(
-                                text = "剩余 ¥${CurrencyUtil.format(remaining)}",
+                                text = BudgetCap.balanceText(totalBudget, monthExpense),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (remaining >= 0) SmartLedgerColors.income else SmartLedgerColors.expense
                             )
@@ -159,7 +175,7 @@ fun BudgetScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "${String.format("%.1f", usedPercent)}%",
+                                text = if (usedPercent > 100) "超出 ${String.format("%.1f", usedPercent - 100)}%" else "${String.format("%.1f", usedPercent)}%",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = SmartLedgerColors.fgSecondary
                             )
@@ -202,7 +218,7 @@ fun BudgetScreen(
 
             item {
                 Text(
-                    text = "点金额单独设置，点图标更换，箭头调整顺序",
+                    text = "点金额单独设置，点图标更换，箭头调整顺序。各分类合计不能超过本月总预算",
                     style = MaterialTheme.typography.bodySmall,
                     color = SmartLedgerColors.fgSecondary,
                     modifier = Modifier.padding(horizontal = 20.dp)
@@ -229,9 +245,9 @@ fun BudgetScreen(
                 }
             } else {
                 items(orderedExpenseCategories, key = { it.id }) { category ->
-                    val limit = budgetByCategory[category.id]?.amountLimit
+                    val limit = budgetByCategory[category.id]?.amountLimit ?: 0.0
                     val spent = spentByCategory[category.id] ?: 0.0
-                    val percent = if (limit != null && limit > 0) (spent / limit * 100) else 0.0
+                    val percent = if (limit > 0) (spent / limit * 100) else if (spent > 0) 100.0 else 0.0
                     val index = orderedExpenseCategories.indexOfFirst { it.id == category.id }
                     CategoryBudgetItem(
                         categoryName = category.name,
@@ -271,8 +287,13 @@ fun BudgetScreen(
             categoryName = editing.name,
             currentBudget = current,
             onSave = { amount ->
-                viewModel.saveCategoryBudget(editing.id, amount)
-                editingCategoryBudget = null
+                val existing = categoryBudgets.map { it.categoryId to it.amountLimit }
+                if (BudgetCap.exceedsAfterReplacing(totalBudget, existing, editing.id, amount)) {
+                    Toast.makeText(context, "分类预算合计不能超过本月总预算", Toast.LENGTH_SHORT).show()
+                } else {
+                    viewModel.saveCategoryBudget(editing.id, amount)
+                    editingCategoryBudget = null
+                }
             },
             onDismiss = { editingCategoryBudget = null }
         )
@@ -296,8 +317,13 @@ fun BudgetScreen(
         EditBudgetDialog(
             currentBudget = totalBudget,
             onSave = { newBudget ->
-                viewModel.saveBudget(null, newBudget)
-                showEditDialog = false
+                val amounts = categoryBudgets.map { it.amountLimit }
+                if (BudgetCap.exceeds(newBudget, amounts)) {
+                    Toast.makeText(context, "本月总预算不能低于已设置的分类预算合计", Toast.LENGTH_SHORT).show()
+                } else {
+                    viewModel.saveBudget(null, newBudget)
+                    showEditDialog = false
+                }
             },
             onDismiss = { showEditDialog = false }
         )
@@ -310,7 +336,7 @@ private fun CategoryBudgetItem(
     categoryIcon: ImageVector,
     iconTint: Color,
     spent: Double,
-    budget: Double?,
+    budget: Double,
     percent: Double,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
@@ -319,6 +345,7 @@ private fun CategoryBudgetItem(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit
 ) {
+    val over = CurrencyUtil.toCents(spent) > CurrencyUtil.toCents(budget)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -358,21 +385,30 @@ private fun CategoryBudgetItem(
                     fontWeight = FontWeight.Medium,
                     color = SmartLedgerColors.fg
                 )
-                Row {
-                    Text(
-                        text = "¥${CurrencyUtil.format(spent)}",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        color = SmartLedgerColors.fg
-                    )
-                    Text(
-                        text = if (budget == null) " / 未设置" else " / ¥${CurrencyUtil.format(budget)}",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        color = SmartLedgerColors.fgSecondary
-                    )
+                Column(horizontalAlignment = Alignment.End) {
+                    Row {
+                        Text(
+                            text = "¥${CurrencyUtil.format(spent)}",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = if (over) SmartLedgerColors.expense else SmartLedgerColors.fg
+                        )
+                        Text(
+                            text = " / ¥${CurrencyUtil.format(budget)}",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = SmartLedgerColors.fgSecondary
+                        )
+                    }
+                    if (over) {
+                        Text(
+                            text = BudgetCap.balanceText(budget, spent),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SmartLedgerColors.expense
+                        )
+                    }
                 }
             }
 
-            if (budget != null && budget > 0) {
+            if (budget > 0 || over) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Box(
                     modifier = Modifier
@@ -385,7 +421,7 @@ private fun CategoryBudgetItem(
                             .fillMaxWidth(fraction = (percent / 100).toFloat().coerceIn(0f, 1f))
                             .height(4.dp)
                             .background(
-                                if (percent > 80) SmartLedgerColors.expense else SmartLedgerColors.accent,
+                                if (over || percent > 80) SmartLedgerColors.expense else SmartLedgerColors.accent,
                                 RoundedCornerShape(2.dp)
                             )
                     )
@@ -418,7 +454,7 @@ private fun EditCategoryBudgetDialog(
     onDismiss: () -> Unit
 ) {
     var budgetText by remember {
-        mutableStateOf(if (currentBudget == null) "" else CurrencyUtil.toEditableString(currentBudget))
+        mutableStateOf(CurrencyUtil.toEditableString(currentBudget ?: 0.0))
     }
 
     SmartLedgerInputDialog(

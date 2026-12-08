@@ -205,13 +205,13 @@ class PaymentNotificationListener : NotificationListenerService() {
 
         // 白条 / 花呗 / 抖音月付等信贷支付：不记账，并记住金额以便忽略对应退款
         if (NotificationParser.isCreditProductPayment(text)) {
-            val isRefund = text.contains("退款") || text.contains("退回") || text.contains("退至")
-            if (!isRefund) {
+            if (NotificationParser.shouldRememberSkippedCredit(text)) {
                 val cents = NotificationParser.looseAmountCents(text)
                 if (cents != null) {
                     SkippedCreditStore.remember(applicationContext, packageName, cents)
                 }
             }
+            noticeKeys.forEach { ProcessedNoticeStore.mark(applicationContext, it) }
             Log.d(TAG, "Credit product payment, skip: $text")
             return
         }
@@ -308,8 +308,10 @@ class PaymentNotificationListener : NotificationListenerService() {
         )
 
         val amountCents = com.smartledger.util.CurrencyUtil.toCents(parsed.amount)
+        val refundToBank = NotificationParser.refundLandsInBank(text)
         if (parsed.type == "income" &&
             (text.contains("退款") || text.contains("退回")) &&
+            !refundToBank &&
             SkippedCreditStore.consumeRefund(applicationContext, packageName, amountCents)
         ) {
             noticeKeys.forEach { ProcessedNoticeStore.mark(applicationContext, it) }
@@ -397,6 +399,7 @@ class PaymentNotificationListener : NotificationListenerService() {
                     }
 
                     val similarPending = PendingConfirmStore.findSimilar(
+                        applicationContext,
                         amountCents,
                         parsed.type,
                         parsed.merchant,
@@ -411,6 +414,7 @@ class PaymentNotificationListener : NotificationListenerService() {
                             return@exclusive
                         }
                         confirmId = PendingConfirmStore.put(
+                            context = applicationContext,
                             amount = parsed.amount,
                             type = parsed.type,
                             merchant = parsed.merchant,
@@ -431,7 +435,7 @@ class PaymentNotificationListener : NotificationListenerService() {
 
                     // 银行通知已经能确定入账时，撤掉收银台那条还没确认的重复弹窗
                     if (similarPending != null) {
-                        PendingConfirmStore.remove(similarPending.id)
+                        PendingConfirmStore.remove(applicationContext, similarPending.id)
                         val pendingId = similarPending.id
                         mainHandler.post {
                             com.smartledger.util.NotificationStyle.cancelConfirm(
@@ -463,6 +467,8 @@ class PaymentNotificationListener : NotificationListenerService() {
     private fun shouldAskConfirm(parsed: ParsedPayment): Boolean {
         val prefs = getSharedPreferences("smart_ledger", MODE_PRIVATE)
         if (prefs.getBoolean("confirm_all_auto", false)) return true
+        // 截断金额不能按残缺数字静默入账，即使用户关掉了「模糊账单需确认」
+        if (parsed.amountUnclear) return true
         if (!prefs.getBoolean("confirm_uncertain", true)) return false
         return parsed.confidence == ParseConfidence.UNCERTAIN
     }

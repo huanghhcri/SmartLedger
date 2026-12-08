@@ -10,7 +10,7 @@ object SkippedCreditStore {
 
     private const val PREFS = "skipped_credit"
     private const val KEY = "items"
-    private const val MAX_AGE_MS = 180L * 24 * 60 * 60 * 1000
+    private const val MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
     private const val MAX_ITEMS = 200
 
     fun remember(context: Context, packageName: String, amountCents: Long) {

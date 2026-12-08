@@ -383,6 +383,28 @@ object UpdateChecker {
             .trim()
     }
 
+    /** 同一 1.0 系列里，落后达到这么多个修订号才提示「强烈建议更新」。 */
+    internal const val FAR_BEHIND_PATCHES = 5
+
+    /**
+     * 当前版本是否明显落后。大版本或次版本更低时算落后很多；
+     * 只差一两个修订号（例如 1.0.37 对 1.0.38）不算。
+     */
+    internal fun isFarBehind(currentLabel: String, latestLabel: String): Boolean {
+        val current = versionParts(currentLabel)
+        val latest = versionParts(latestLabel)
+        if (latest[0] != current[0] || latest[1] != current[1]) {
+            return latest[0] > current[0] || (latest[0] == current[0] && latest[1] > current[1])
+        }
+        return latest[2] - current[2] >= FAR_BEHIND_PATCHES
+    }
+
+    private fun versionParts(label: String): List<Int> {
+        val core = label.removePrefix("v").substringBefore("-")
+        val parts = core.split(".").map { it.toIntOrNull() ?: 0 }
+        return List(3) { parts.getOrElse(it) { 0 } }
+    }
+
     private fun isNewerVersion(local: String, remote: String): Boolean {
         val localParts = local.split(".").map { it.toIntOrNull() ?: 0 }
         val remoteParts = remote.split(".").map { it.toIntOrNull() ?: 0 }

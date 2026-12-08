@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.smartledger.ui.components.UpdatePromptContent
 import com.smartledger.ui.theme.SmartLedgerColors
 import com.smartledger.ui.theme.ThemeManager
 import com.smartledger.ui.theme.ThemeMode
@@ -422,8 +423,19 @@ fun SettingsScreen(
                 onDismissRequest = { updateResult = null },
                 iconTint = SmartLedgerColors.accent,
                 title = "发现新版本 ${info.versionName}",
-                text = info.releaseNotes.ifBlank { "有新版本可用，建议更新。" },
+                text = null,
                 scrollable = true,
+                content = {
+                    UpdatePromptContent(
+                        currentVersion = appVersionLabel,
+                        latestVersion = info.versionName,
+                        releaseNotes = info.releaseNotes,
+                        stronglyRecommend = com.smartledger.util.UpdateChecker.isFarBehind(
+                            appVersionLabel,
+                            info.versionName,
+                        ),
+                    )
+                },
                 confirmText = if (info.apkUrl.isNullOrBlank()) "前往下载页" else "应用内下载",
                 onConfirm = {
                     if (info.apkUrl.isNullOrBlank()) {

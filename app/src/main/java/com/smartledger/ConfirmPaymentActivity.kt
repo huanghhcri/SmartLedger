@@ -75,7 +75,7 @@ class ConfirmPaymentActivity : ComponentActivity() {
         )
 
         val pendingId = intent.getLongExtra(EXTRA_PENDING_ID, -1L)
-        val pending = PendingConfirmStore.get(pendingId)
+        val pending = PendingConfirmStore.get(this, pendingId)
         if (pending == null) {
             Toast.makeText(this, "确认信息已失效", Toast.LENGTH_SHORT).show()
             finish()
@@ -107,7 +107,7 @@ class ConfirmPaymentActivity : ComponentActivity() {
                             key.trim()
                         )
                     }
-                    PendingConfirmStore.remove(pendingId)
+                    PendingConfirmStore.remove(this, pendingId)
                     NotificationStyle.cancelConfirm(this@ConfirmPaymentActivity, pendingId)
                     finish()
                 }
@@ -246,7 +246,7 @@ class ConfirmPaymentActivity : ComponentActivity() {
                                     )
                                     withContext(Dispatchers.Main) {
                                         saving = false
-                                        PendingConfirmStore.remove(pendingId)
+                                        PendingConfirmStore.remove(this@ConfirmPaymentActivity, pendingId)
                                         NotificationStyle.cancelConfirm(
                                             this@ConfirmPaymentActivity,
                                             pendingId

@@ -130,6 +130,70 @@ class DedupHelperTest {
     }
 
     @Test
+    fun bankAppAndSmsOfSameChargeMergeWithinThreeMinutes() {
+        val cents = CurrencyUtil.toCents(79.0)
+        val app = pay(cents, "工商银行", null, base, origin = DedupHelper.ORIGIN_BANK)
+        val sms = pay(cents, "工商银行", null, base + 50_000, origin = DedupHelper.ORIGIN_BANK_SMS)
+        val laterSms = pay(cents, "工商银行", null, base + 200_000, origin = DedupHelper.ORIGIN_BANK_SMS)
+        assertTrue(DedupHelper.paymentsAreDuplicate(app, sms))
+        assertFalse(DedupHelper.paymentsAreDuplicate(app, laterSms))
+    }
+
+    @Test
+    fun twoBankAppChargesStaySeparate() {
+        val cents = CurrencyUtil.toCents(79.0)
+        val first = pay(cents, "工商银行", "甲店", base, origin = DedupHelper.ORIGIN_BANK)
+        val second = pay(cents, "工商银行", "乙店", base + 50_000, origin = DedupHelper.ORIGIN_BANK)
+        assertFalse(DedupHelper.paymentsAreDuplicate(first, second))
+    }
+
+    @Test
+    fun bankSmsDoesNotMergeIntoADifferentMerchant() {
+        val cents = CurrencyUtil.toCents(79.0)
+        val app = pay(cents, "工商银行", "甲店", base, origin = DedupHelper.ORIGIN_BANK)
+        val sms = pay(cents, "工商银行", "乙店", base + 50_000, origin = DedupHelper.ORIGIN_BANK_SMS)
+        assertFalse(DedupHelper.paymentsAreDuplicate(app, sms))
+    }
+
+    @Test
+    fun walletPlusSmsKeyStillBlocksTheNextWechatCharge() {
+        val cents = CurrencyUtil.toCents(9.90)
+        val walletKey = DedupHelper.appendNoticeKeys(
+            null,
+            DedupHelper.withChannelHint(listOf("fp1"), "微信", DedupHelper.ORIGIN_WALLET),
+        )
+        val stored = DedupHelper.appendNoticeKeys(
+            walletKey,
+            DedupHelper.withChannelHint(listOf("fp2"), null, DedupHelper.ORIGIN_BANK_SMS),
+        )
+        assertEquals("fp1,ch:微信,ow:1,fp2,os:1", stored)
+        assertTrue(DedupHelper.hasBothSides(stored))
+        assertEquals(DedupHelper.ORIGIN_BANK, DedupHelper.originFromStoredKey(stored))
+
+        val existing = pay(
+            cents, "工商银行", "商品", base,
+            hint = DedupHelper.channelHintFromStoredKey(stored),
+            origin = DedupHelper.originFromStoredKey(stored),
+            paired = DedupHelper.hasBothSides(stored),
+        )
+        val secondWechat = pay(
+            cents, "微信", "商品", base + 60_000,
+            hint = "微信", origin = DedupHelper.ORIGIN_WALLET,
+        )
+        assertFalse(DedupHelper.paymentsAreDuplicate(existing, secondWechat))
+    }
+
+    @Test
+    fun smsOnlyKeyStaysSmsOrigin() {
+        val stored = DedupHelper.appendNoticeKeys(
+            null,
+            DedupHelper.withChannelHint(listOf("fp"), null, DedupHelper.ORIGIN_BANK_SMS),
+        )
+        assertFalse(DedupHelper.hasBothSides(stored))
+        assertEquals(DedupHelper.ORIGIN_BANK_SMS, DedupHelper.originFromStoredKey(stored))
+    }
+
+    @Test
     fun twoWechatPurchasesOfSameShopStaySeparate() {
         val cents = CurrencyUtil.toCents(55.0)
         val first = pay(
@@ -329,6 +393,26 @@ class DedupHelperTest {
     }
 
     @Test
+    fun metadataTokensSurviveTheFingerprintCap() {
+        val fingerprints = (1..9).map { "fp$it" }
+        val stored = DedupHelper.appendNoticeKeys(
+            null,
+            listOf(DedupHelper.AGG_TOKEN) + fingerprints + listOf("ch:微信", "ow:1", "os:1"),
+        )
+        val parts = stored!!.split(',')
+        assertTrue(DedupHelper.isStickyToken("os:1"))
+        assertTrue(DedupHelper.isStickyToken("agg:1"))
+        assertTrue(DedupHelper.isStickyToken("ch:微信"))
+        assertFalse(DedupHelper.isStickyToken("fp1"))
+        assertTrue(parts.contains("agg:1"))
+        assertTrue(parts.contains("os:1"))
+        assertTrue(parts.contains("ow:1"))
+        assertTrue(parts.contains("ch:微信"))
+        assertFalse(parts.contains("fp1"))
+        assertEquals(8, parts.count { !DedupHelper.isStickyToken(it) })
+    }
+
+    @Test
     fun noticeKeysKeepChannelHint() {
         val stored = DedupHelper.appendNoticeKeys(
             null,
@@ -340,5 +424,23 @@ class DedupHelperTest {
             "aaa,ch:微信,bbb",
             DedupHelper.appendNoticeKeys(stored, listOf("bbb", "ch:支付宝"))
         )
+    }
+
+    @Test
+    fun combinedSummaryIsRecognizedWithThousandsSeparator() {
+        val text = "你收到一笔1,280.00元退款"
+        val parsed = NotificationParser.parse("退款提醒", text, "com.eg.android.AlipayGphone")
+        assertEquals(1280.0, parsed!!.amount, 0.001)
+        assertEquals("income", parsed.type)
+        assertTrue(DedupHelper.isCombinedSummaryText("退款提醒 $text"))
+        assertTrue(DedupHelper.isCombinedSummaryText("你有一笔2,500.00元的退款"))
+        assertTrue(DedupHelper.isCombinedSummaryText("你收到一笔128.00元退款"))
+        assertTrue(DedupHelper.isCombinedSummaryText("你有一笔250元的退款"))
+        assertFalse(DedupHelper.isCombinedSummaryText("你收到一笔退款"))
+        assertFalse(DedupHelper.isCombinedSummaryText("你于12月7日支付了35元"))
+
+        val legs = listOf(CurrencyUtil.toCents(280.00), CurrencyUtil.toCents(1000.00))
+        assertTrue(DedupHelper.legsCoverSummary(CurrencyUtil.toCents(parsed.amount), legs))
+        assertFalse(DedupHelper.legsCoverSummary(CurrencyUtil.toCents(parsed.amount), listOf(CurrencyUtil.toCents(parsed.amount))))
     }
 }
