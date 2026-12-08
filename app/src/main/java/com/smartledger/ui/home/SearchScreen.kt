@@ -41,7 +41,7 @@ fun SearchScreen(
 
     // 筛选状态
     var selectedType by remember { mutableStateOf<String?>(null) }
-    var selectedCategory by remember { mutableStateOf<String?>(null) }
+    var selectedCategoryName by remember { mutableStateOf<String?>(null) }
     var selectedPayment by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(searchText) {
@@ -52,10 +52,20 @@ fun SearchScreen(
     val paymentMethods = com.smartledger.util.PaymentMethods.PRESETS
 
     // 应用筛选
+    val visibleCategories = categories.filter { selectedType == null || it.type == selectedType }
+    val categoryNames = visibleCategories.map { it.name }.distinct()
+    LaunchedEffect(selectedType, categoryNames) {
+        if (selectedCategoryName != null && selectedCategoryName !in categoryNames) {
+            selectedCategoryName = null
+        }
+    }
+    val selectedCategoryIds = selectedCategoryName?.let { name ->
+        visibleCategories.filter { it.name == name }.map { it.id }.toSet()
+    }
     val filteredResults = searchResults.filter { t ->
         (selectedType == null || t.type == selectedType) &&
-        (selectedCategory == null || categories.find { it.id == t.categoryId }?.name == selectedCategory) &&
-        (selectedPayment == null || t.paymentMethod == selectedPayment)
+        (selectedCategoryIds == null || t.categoryId in selectedCategoryIds) &&
+        (selectedPayment == null || com.smartledger.util.PaymentMethods.matches(selectedPayment!!, t.paymentMethod))
     }
 
     Scaffold(
@@ -138,11 +148,11 @@ fun SearchScreen(
                 // 分类筛选
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item {
-                        FilterPill("全部分类", selectedCategory == null) { selectedCategory = null }
+                        FilterPill("全部分类", selectedCategoryName == null) { selectedCategoryName = null }
                     }
-                    items(categories) { category ->
-                        FilterPill(category.name, selectedCategory == category.name) {
-                            selectedCategory = if (selectedCategory == category.name) null else category.name
+                    items(categoryNames, key = { it }) { name ->
+                        FilterPill(name, selectedCategoryName == name) {
+                            selectedCategoryName = if (selectedCategoryName == name) null else name
                         }
                     }
                 }
@@ -151,7 +161,7 @@ fun SearchScreen(
             HorizontalDivider(color = SmartLedgerColors.border, thickness = 0.5.dp)
 
             // ═══ 搜索结果 ═══
-            if (searchText.isBlank() && selectedType == null && selectedCategory == null && selectedPayment == null) {
+            if (searchText.isBlank() && selectedType == null && selectedCategoryName == null && selectedPayment == null) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center

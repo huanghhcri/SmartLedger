@@ -1,0 +1,28 @@
+---
+description: 每次改完代码都要跑单元测试。测试必须走真实的写入和回读，不能只造内存对象。
+alwaysApply: true
+---
+
+# 改完要跑测试
+
+改了 `app/` 里的 Kotlin、解析、去重、记账、预算或界面逻辑后，在告诉用户「已经改好」之前，先跑单元测试。测试失败就先修，不要带着失败结束。
+
+仓库没有 `gradlew.bat`。在项目根目录执行：
+
+```
+java -classpath gradle\wrapper\gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain :app:testDebugUnitTest --offline
+```
+
+离线跑不起来时，去掉 `--offline` 再跑一次。
+
+只改 README、发布说明或 `.cursor/rules/` 时不必跑。跑过之后，在回复里写明测试是否通过。
+
+## 测试必须走调用链
+
+新增或修改规则时，测试要调用真正写数据、再读回来的函数，不能只直接构造中间对象。
+
+- 去重、来源标记：用 `appendNoticeKeys`、`withChannelHint` 拼出 `notificationKey`，再交给 `hasBothSides`、`originFromStoredKey`，然后用读回来的 origin 和 alreadyPaired 做 `paymentsAreDuplicate`。不要只手写 `PaymentSignature`。`os:1` 必须和 `ob:1` 一样被当成银行侧。
+- 短信闸门：同一条正文既要断言收不收，也要断言 `extractLedgerAmount` 取出的金额。黑名单用例和紧凑规则用例都要有。
+- 解析：用 `NotificationParser.parse` 跑完整原文，不要只测某一个布尔函数。
+
+每改一扇闸门，至少留下三类断言：该入账的、该拒绝的、这次收紧或放宽可能误伤的。少了其中一类，不算测完。

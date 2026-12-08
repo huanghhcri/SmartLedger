@@ -17,6 +17,9 @@ interface BudgetDao {
     @Query("SELECT * FROM budgets WHERE yearMonth = :yearMonth LIMIT 1")
     suspend fun getBudgetByMonth(yearMonth: String): Budget?
 
+    @Query("SELECT * FROM budgets WHERE yearMonth < :yearMonth ORDER BY yearMonth DESC LIMIT 1")
+    suspend fun getLatestBudgetBefore(yearMonth: String): Budget?
+
     @Query("SELECT * FROM budgets WHERE yearMonth = :yearMonth LIMIT 1")
     fun observeBudgetByMonth(yearMonth: String): Flow<Budget?>
 

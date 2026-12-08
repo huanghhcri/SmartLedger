@@ -1,12 +1,12 @@
 # SmartLedger 智能记账
 
-[![Latest Release](https://img.shields.io/github/v/release/huanghhcri/SmartLedger?label=release)](https://github.com/huanghhcri/SmartLedger/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/huanghhcri/SmartLedger/total)](https://github.com/huanghhcri/SmartLedger/releases)
+[![Release](badges/release.svg)](https://github.com/huanghhcri/SmartLedger/releases/latest)
+[![Downloads](badges/downloads.svg)](https://github.com/huanghhcri/SmartLedger/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-green.svg)](https://github.com/huanghhcri/SmartLedger)
 
 一款 Android 本地智能记账应用：监听支付类通知自动入账，也支持手动记账、预算、统计与数据备份。  
-当前版本：**v1.0.38**
+当前版本：**v1.0.39**
 
 ## ✨ 功能特点
 
@@ -159,6 +159,7 @@ Release 签名从 `local.properties` 读取（勿提交密钥到仓库）。
 
 详见 [Releases](https://github.com/huanghhcri/SmartLedger/releases)。
 
+- **v1.0.39**：通知和短信少记错金额、少把账单或券记成支出；组合支付退款不再重复入账。分类预算不能超过月总额，超支显示超出，下月沿用上次方案。搜索不填词也能筛选。落后较多版本时，更新弹窗会提示强烈建议更新
 - **v1.0.38**：支付宝免密扣款和小荷包付款可以入账；组合支付的退款不再把总额和拆分明细重复记成收入  
 - **v1.0.37**：分类预算可单独填写、更换图标并调整顺序；发送反馈时可选择邮箱；自动分类会参考通知原文，京东、淘宝、天猫没有店名时记为购物  
 - **v1.0.36**：白条、花呗、抖音月付的退款不再记为收入；备份仅保留近 30 天  

@@ -18,10 +18,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -359,61 +359,34 @@ fun ExportScreen(
         }
     }
 
-    // ═══ 日期选择器 ═══
     if (showStartPicker) {
-        val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = customStartDate ?: System.currentTimeMillis()
-        )
-        DatePickerDialog(
-            onDismissRequest = { showStartPicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    customStartDate = datePickerState.selectedDateMillis
-                    // 如果结束日期早于开始日期，自动调整
-                    if (customEndDate != null && customEndDate!! < customStartDate!!) {
-                        customEndDate = customStartDate
-                    }
-                    showStartPicker = false
-                }) {
-                    Text("确定", color = SmartLedgerColors.accent)
+        LedgerDatePickerDialog(
+            title = "开始日期",
+            initialMillis = customStartDate ?: System.currentTimeMillis(),
+            onConfirm = { picked ->
+                customStartDate = picked
+                if (customEndDate != null && customEndDate!! < picked) {
+                    customEndDate = picked
                 }
+                showStartPicker = false
             },
-            dismissButton = {
-                TextButton(onClick = { showStartPicker = false }) {
-                    Text("取消", color = SmartLedgerColors.fgSecondary)
-                }
-            }
-        ) {
-            DatePicker(state = datePickerState)
-        }
+            onDismiss = { showStartPicker = false }
+        )
     }
 
     if (showEndPicker) {
-        val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = customEndDate ?: System.currentTimeMillis()
-        )
-        DatePickerDialog(
-            onDismissRequest = { showEndPicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    customEndDate = datePickerState.selectedDateMillis
-                    // 如果开始日期晚于结束日期，自动调整
-                    if (customStartDate != null && customStartDate!! > customEndDate!!) {
-                        customStartDate = customEndDate
-                    }
-                    showEndPicker = false
-                }) {
-                    Text("确定", color = SmartLedgerColors.accent)
+        LedgerDatePickerDialog(
+            title = "结束日期",
+            initialMillis = customEndDate ?: System.currentTimeMillis(),
+            onConfirm = { picked ->
+                customEndDate = picked
+                if (customStartDate != null && customStartDate!! > picked) {
+                    customStartDate = picked
                 }
+                showEndPicker = false
             },
-            dismissButton = {
-                TextButton(onClick = { showEndPicker = false }) {
-                    Text("取消", color = SmartLedgerColors.fgSecondary)
-                }
-            }
-        ) {
-            DatePicker(state = datePickerState)
-        }
+            onDismiss = { showEndPicker = false }
+        )
     }
 
     // ═══ 导出成功弹窗 ═══
@@ -543,18 +516,85 @@ private fun PreviewRow(label: String, value: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = SmartLedgerColors.fgSecondary
+            color = SmartLedgerColors.fgSecondary,
+            modifier = Modifier.width(72.dp)
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-            color = SmartLedgerColors.fg
+            style = MaterialTheme.typography.bodyMedium,
+            color = SmartLedgerColors.fg,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LedgerDatePickerDialog(
+    title: String,
+    initialMillis: Long,
+    onConfirm: (Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val state = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = SmartLedgerColors.surface,
+            modifier = Modifier.widthIn(max = 360.dp)
+        ) {
+            Column(modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = SmartLedgerColors.fg,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
+                )
+                DatePicker(
+                    state = state,
+                    title = null,
+                    headline = null,
+                    showModeToggle = false,
+                    colors = DatePickerDefaults.colors(
+                        containerColor = SmartLedgerColors.surface,
+                        selectedDayContainerColor = SmartLedgerColors.accent,
+                        selectedDayContentColor = Color.White,
+                        todayDateBorderColor = SmartLedgerColors.accent,
+                        todayContentColor = SmartLedgerColors.accent,
+                        dayContentColor = SmartLedgerColors.fg,
+                        weekdayContentColor = SmartLedgerColors.fgSecondary,
+                        navigationContentColor = SmartLedgerColors.fg,
+                        yearContentColor = SmartLedgerColors.fg,
+                        currentYearContentColor = SmartLedgerColors.accent,
+                        selectedYearContainerColor = SmartLedgerColors.accent,
+                        selectedYearContentColor = Color.White
+                    )
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("取消", color = SmartLedgerColors.fgSecondary)
+                    }
+                    TextButton(onClick = {
+                        state.selectedDateMillis?.let(onConfirm)
+                    }) {
+                        Text("确定", color = SmartLedgerColors.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
     }
 }

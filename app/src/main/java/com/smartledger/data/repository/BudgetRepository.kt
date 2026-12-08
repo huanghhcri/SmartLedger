@@ -13,6 +13,8 @@ class BudgetRepository(private val dao: BudgetDao) {
 
     suspend fun getBudgetByMonth(yearMonth: String): Budget? = dao.getBudgetByMonth(yearMonth)
 
+    suspend fun getLatestBudgetBefore(yearMonth: String): Budget? = dao.getLatestBudgetBefore(yearMonth)
+
     fun observeBudgetByMonth(yearMonth: String): Flow<Budget?> = dao.observeBudgetByMonth(yearMonth)
 
     suspend fun insertCategoryBudget(categoryBudget: CategoryBudget): Long =

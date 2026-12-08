@@ -1,0 +1,31 @@
+name: Update README badges
+
+on:
+  schedule:
+    # 每 30 分钟从 GitHub Releases 取最新版本号和累计下载量
+    - cron: "*/30 * * * *"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  badges:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Refresh badge images
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/update_badges.py
+      - name: Commit when the numbers change
+        run: |
+          git diff --quiet -- badges || {
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add badges/release.svg badges/downloads.svg
+            git commit -m "badges"
+            git push
+          }

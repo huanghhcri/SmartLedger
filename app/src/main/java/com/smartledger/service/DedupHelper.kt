@@ -115,7 +115,7 @@ object DedupHelper {
             if (hintsConflict(existing, incoming)) return diff < CONFLICT_WINDOW_MS
             // 退款常会再推一条「到账」，金额相同就并进已有的那笔
             if (isRefundCluster(existing, incoming)) return diff < CROSS_CHECKOUT_WINDOW_MS
-            val limit = if (incoming.origin == ORIGIN_BANK) {
+            val limit = if (isBankSide(incoming.origin)) {
                 SAME_CHANNEL_WINDOW_MS
             } else {
                 SAME_CHANNEL_NO_MERCHANT_MS
@@ -134,6 +134,14 @@ object DedupHelper {
         val sameOrigin = existing.origin != null && existing.origin == incoming.origin
 
         if (hintsConflict(existing, incoming)) return CONFLICT_WINDOW_MS
+        // 银行 App 和银行短信描述同一笔，但短信常晚几十秒。两边都有且对不上的商户名仍只认 15 秒。
+        if (isBankAppAndSms(existing, incoming)) {
+            val bothNamed = !isGenericMerchant(existing.merchant) && !isGenericMerchant(incoming.merchant)
+            if (bothNamed && !merchantMatch(existing.merchant, incoming.merchant)) {
+                return SAME_CHANNEL_NO_MERCHANT_MS
+            }
+            return CROSS_CHECKOUT_WINDOW_MS
+        }
         // 京东/微信/支付宝退款常连发「退款成功」和「到账」，金额相同的合成一笔
         if ((sameOrigin || sameChannel) && isRefundCluster(existing, incoming)) {
             return CROSS_CHECKOUT_WINDOW_MS
@@ -245,22 +253,29 @@ object DedupHelper {
         return when (origin) {
             ORIGIN_WALLET -> WALLET_ORIGIN_TOKEN
             ORIGIN_BANK -> BANK_ORIGIN_TOKEN
+            ORIGIN_BANK_SMS -> BANK_SMS_ORIGIN_TOKEN
             else -> null
         }
     }
 
     fun hasBothSides(notificationKey: String?): Boolean {
         val parts = splitKeys(notificationKey)
-        return parts.any { it == WALLET_ORIGIN_TOKEN } && parts.any { it == BANK_ORIGIN_TOKEN }
+        val bankSide = parts.any { it == BANK_ORIGIN_TOKEN || it == BANK_SMS_ORIGIN_TOKEN }
+        return parts.any { it == WALLET_ORIGIN_TOKEN } && bankSide
     }
 
     fun originFromStoredKey(notificationKey: String?): String? {
         val parts = splitKeys(notificationKey)
         val wallet = parts.any { it == WALLET_ORIGIN_TOKEN }
         val bank = parts.any { it == BANK_ORIGIN_TOKEN }
+        val sms = parts.any { it == BANK_SMS_ORIGIN_TOKEN }
         return when {
-            wallet && !bank -> ORIGIN_WALLET
-            bank && !wallet -> ORIGIN_BANK
+            // 已经吃过钱包和银行侧（App 或短信）的行，回读成银行 App，第二笔钱包通知才走 15 秒
+            wallet && (bank || sms) -> ORIGIN_BANK
+            wallet -> ORIGIN_WALLET
+            bank && !sms -> ORIGIN_BANK
+            sms && !bank -> ORIGIN_BANK_SMS
+            bank && sms -> ORIGIN_BANK
             else -> null
         }
     }
@@ -387,9 +402,18 @@ object DedupHelper {
         return min(existing, incoming)
     }
 
+    private fun isBankSide(origin: String?): Boolean {
+        return origin == ORIGIN_BANK || origin == ORIGIN_BANK_SMS
+    }
+
+    private fun isBankAppAndSms(a: PaymentSignature, b: PaymentSignature): Boolean {
+        return (a.origin == ORIGIN_BANK && b.origin == ORIGIN_BANK_SMS) ||
+            (a.origin == ORIGIN_BANK_SMS && b.origin == ORIGIN_BANK)
+    }
+
     private fun isWalletAndBank(a: PaymentSignature, b: PaymentSignature): Boolean {
-        return (a.origin == ORIGIN_WALLET && b.origin == ORIGIN_BANK) ||
-            (a.origin == ORIGIN_BANK && b.origin == ORIGIN_WALLET)
+        return (a.origin == ORIGIN_WALLET && isBankSide(b.origin)) ||
+            (isBankSide(a.origin) && b.origin == ORIGIN_WALLET)
     }
 
     /** 同一平台的退款通知：商户都是「京东/退款」或互相包含，且不是两笔红包。 */
@@ -405,8 +429,14 @@ object DedupHelper {
         return name in REFUND_PLACEHOLDERS
     }
 
-    private fun isStickyToken(token: String): Boolean {
-        return token.startsWith(HINT_PREFIX) || token == WALLET_ORIGIN_TOKEN || token == BANK_ORIGIN_TOKEN
+    /**
+     * 渠道、来源、组合支付标记不是通知指纹。
+     * 裁剪 notificationKey、淘汰待确认时都认这一份，避免再漏掉 os:1 这类标记。
+     */
+    internal fun isStickyToken(token: String): Boolean {
+        return token.startsWith(HINT_PREFIX) || token == WALLET_ORIGIN_TOKEN ||
+            token == BANK_ORIGIN_TOKEN || token == BANK_SMS_ORIGIN_TOKEN ||
+            token == AGG_TOKEN
     }
 
     private fun isCrossChannelCheckout(a: PaymentSignature, b: PaymentSignature): Boolean {
@@ -492,8 +522,10 @@ object DedupHelper {
     private const val HINT_PREFIX = "ch:"
     const val ORIGIN_WALLET = "wallet"
     const val ORIGIN_BANK = "bank"
+    const val ORIGIN_BANK_SMS = "bank_sms"
     private const val WALLET_ORIGIN_TOKEN = "ow:1"
     private const val BANK_ORIGIN_TOKEN = "ob:1"
+    private const val BANK_SMS_ORIGIN_TOKEN = "os:1"
 
     private val METHOD_PRIORITY = mapOf(
         "工商银行" to 10, "邮政储蓄" to 10, "建设银行" to 10,
@@ -511,8 +543,8 @@ object DedupHelper {
 
     /** 支付宝订单总额通知。组合支付时它和各资金来源的明细是同一笔。 */
     fun isCombinedSummaryText(text: String): Boolean {
-        return Regex("你收到一笔[\\d.]+元").containsMatchIn(text) ||
-            Regex("你有一笔[\\d.]+元的退款").containsMatchIn(text)
+        return Regex("你收到一笔[\\d,]+(?:\\.\\d{1,2})?元").containsMatchIn(text) ||
+            Regex("你有一笔[\\d,]+(?:\\.\\d{1,2})?元的退款").containsMatchIn(text)
     }
 
     fun legsCoverSummary(summaryCents: Long, legCents: List<Long>): Boolean {

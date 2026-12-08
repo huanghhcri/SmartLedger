@@ -63,12 +63,45 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun loadBudget() {
         viewModelScope.launch {
-            _budget.value = budgetRepo.getBudgetByMonth(currentYearMonth)
+            val current = budgetRepo.getBudgetByMonth(currentYearMonth)
+            if (current != null) {
+                _budget.value = current
+                return@launch
+            }
+            _budget.value = copyLatestBudgetDesign()
         }
+    }
+
+    /**
+     * 本月还没有预算时，沿用最近一次保存的总预算和分类预算。
+     * 图标和排序本来就按分类保存，不随月份变化。
+     */
+    private suspend fun copyLatestBudgetDesign(): Budget? {
+        val previous = budgetRepo.getLatestBudgetBefore(currentYearMonth) ?: return null
+        val lines = budgetRepo.getCategoryBudgetsList(previous.id)
+        if (previous.totalExpenseLimit == null && lines.isEmpty()) return null
+        val newId = budgetRepo.insertBudget(
+            previous.copy(
+                id = 0,
+                yearMonth = currentYearMonth,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+        for (line in lines) {
+            budgetRepo.insertCategoryBudget(
+                line.copy(id = 0, budgetId = newId)
+            )
+        }
+        return budgetRepo.getBudgetByMonth(currentYearMonth)
     }
 
     fun saveBudget(totalIncomeTarget: Double?, totalExpenseLimit: Double?) {
         viewModelScope.launch {
+            if (totalExpenseLimit != null &&
+                BudgetCap.exceeds(totalExpenseLimit, categoryBudgets.value.map { it.amountLimit })
+            ) {
+                return@launch
+            }
             val existing = budgetRepo.getBudgetByMonth(currentYearMonth)
             if (existing != null) {
                 budgetRepo.updateBudget(
@@ -94,6 +127,11 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
     fun saveCategoryBudget(categoryId: Long, amount: Double) {
         if (amount < 0 || amount.isNaN() || amount.isInfinite()) return
         viewModelScope.launch {
+            val total = _budget.value?.totalExpenseLimit ?: DEFAULT_TOTAL
+            val existingAmounts = categoryBudgets.value.map { it.categoryId to it.amountLimit }
+            if (BudgetCap.exceedsAfterReplacing(total, existingAmounts, categoryId, amount)) {
+                return@launch
+            }
             val monthBudget = ensureMonthBudget()
             val existing = budgetRepo.findCategoryBudget(monthBudget.id, categoryId)
             if (existing != null) {
@@ -155,5 +193,6 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
 
     companion object {
         private const val KEY_ORDER = "budget_category_order"
+        private const val DEFAULT_TOTAL = 8000.0
     }
 }

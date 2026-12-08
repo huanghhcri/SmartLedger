@@ -14,7 +14,7 @@ object ProcessedNoticeStore {
 
     private const val PREFS = "processed_notices"
     private const val KEY = "fps"
-    private const val MAX = 400
+    private const val MAX = 1500
 
     private val memory = LinkedHashSet<String>()
     private var loaded = false
@@ -34,6 +34,14 @@ object ProcessedNoticeStore {
     }
 
     @Synchronized
+    fun unmark(context: Context, fingerprint: String) {
+        if (fingerprint.isBlank()) return
+        ensureLoaded(context)
+        if (!memory.remove(fingerprint)) return
+        persist(context)
+    }
+
+    @Synchronized
     fun mark(context: Context, fingerprint: String) {
         if (fingerprint.isBlank()) return
         ensureLoaded(context)
@@ -42,6 +50,10 @@ object ProcessedNoticeStore {
             val oldest = memory.first()
             memory.remove(oldest)
         }
+        persist(context)
+    }
+
+    private fun persist(context: Context) {
         context.applicationContext
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()

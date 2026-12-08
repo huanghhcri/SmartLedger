@@ -9,8 +9,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SearchViewModel(application: Application) : AndroidViewModel(application) {
 
     private val transactionRepo = (application as SmartLedgerApp).transactionRepository
@@ -20,7 +20,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
     val keyword: StateFlow<String> = _keyword
 
     val searchResults: Flow<List<Transaction>> = _keyword.flatMapLatest { kw ->
-        if (kw.isBlank()) flowOf(emptyList())
+        if (kw.isBlank()) transactionRepo.allTransactions
         else transactionRepo.search(kw)
     }
 
