@@ -265,7 +265,7 @@ fun SettingsScreen(
                     Column {
                         SwitchItem(
                             label = "悬浮球",
-                            description = "在其他应用上点开，看今天花了多少。默认关闭",
+                            description = "在其他应用界面显示快捷入口，可查看今日支出并记一笔。默认关闭。",
                             checked = ballEnabled,
                             onCheckedChange = { enabled ->
                                 if (enabled && !com.smartledger.service.FloatBallPrefs.canDraw(context)) {
@@ -309,7 +309,7 @@ fun SettingsScreen(
                         }
                         SwitchItem(
                             label = "桌面小组件",
-                            description = "放到主屏幕，看今日支出和本月剩余。关掉后已经放上的小组件还在，只是不再显示数字",
+                            description = "在主屏幕显示今日支出和本月剩余预算。关闭后，已添加到桌面的小组件不会被移除，仅停止显示金额。",
                             checked = widgetEnabled,
                             onCheckedChange = { enabled ->
                                 widgetEnabled = enabled

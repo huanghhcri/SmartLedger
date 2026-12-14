@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.widget.RemoteViews
-import android.widget.Toast
 import com.smartledger.MainActivity
 import com.smartledger.R
 import com.smartledger.data.db.AppDatabase
@@ -55,21 +54,11 @@ class LedgerWidgetProvider : AppWidgetProvider() {
         }
 
         fun requestPin(context: Context) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-                tellManual(context)
-                return
-            }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
             val manager = AppWidgetManager.getInstance(context)
             val provider = ComponentName(context, LedgerWidgetProvider::class.java)
-            if (!manager.isRequestPinAppWidgetSupported) {
-                tellManual(context)
-                return
-            }
+            if (!manager.isRequestPinAppWidgetSupported) return
             manager.requestPinAppWidget(provider, null, null)
-        }
-
-        private fun tellManual(context: Context) {
-            Toast.makeText(context, "请在桌面长按，添加「智能记账」", Toast.LENGTH_LONG).show()
         }
 
         private suspend fun update(context: Context, manager: AppWidgetManager, ids: IntArray) {
