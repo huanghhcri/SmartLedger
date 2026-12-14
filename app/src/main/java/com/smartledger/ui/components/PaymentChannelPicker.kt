@@ -38,7 +38,8 @@ fun PaymentChannelPicker(
     selected: String,
     onSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
-    label: String = "渠道"
+    label: String = "渠道",
+    showLabel: Boolean = true,
 ) {
     var customMode by remember {
         mutableStateOf(selected.isNotBlank() && !PaymentMethods.isPreset(selected))
@@ -60,12 +61,14 @@ fun PaymentChannelPicker(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = SmartLedgerColors.fgSecondary,
-            modifier = Modifier.padding(bottom = 6.dp)
-        )
+        if (showLabel) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = SmartLedgerColors.fgSecondary,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
+        }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)

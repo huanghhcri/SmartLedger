@@ -519,11 +519,26 @@ object NotificationParser {
     fun shouldRememberSkippedCredit(text: String): Boolean {
         if (text.contains("退款") || text.contains("退回") || text.contains("退至")) return false
         if (text.contains("额度") || text.contains("分期") || text.contains("账单") ||
-            text.contains("待还") || text.contains("还款")
+            text.contains("待还")
         ) {
             return false
         }
-        return text.contains("支付") || text.contains("消费") || text.contains("付款")
+        if (isCreditRepaymentNotice(text)) return false
+        return text.contains("支付") || text.contains("消费") || text.contains("付款") ||
+            Regex("一笔${AMOUNT}元的支出").containsMatchIn(text)
+    }
+
+    /** 「请及时还款」是花呗消费通知的尾巴。本期还款、还款成功才是还款本身。 */
+    private fun isCreditRepaymentNotice(text: String): Boolean {
+        if (text.contains("还款成功") || text.contains("已还款") ||
+            text.contains("本期还款") || text.contains("提前还款") ||
+            text.contains("自动扣款")
+        ) {
+            return true
+        }
+        if (Regex("还款\\s*[¥￥]?[\\d,]+").containsMatchIn(text)) return true
+        if (!text.contains("还款")) return false
+        return text.replace("请及时还款", "").contains("还款")
     }
 
     /** 银行 App / 动账类通知的真实账务信号（防营销误记） */
@@ -810,15 +825,15 @@ object NotificationParser {
         type: String
     ): Pair<ParseConfidence, String?> {
         if (!amountClear) {
-            return ParseConfidence.UNCERTAIN to "金额可能被截断或不完整"
+            return ParseConfidence.UNCERTAIN to "金额可能被截断"
         }
         if (rawText.contains("....") || rawText.contains("…") ||
             Regex("\\d\\.{2,}").containsMatchIn(rawText)
         ) {
-            return ParseConfidence.UNCERTAIN to "通知内容疑似被截断"
+            return ParseConfidence.UNCERTAIN to "内容可能被截断"
         }
         if (typeAmbiguous) {
-            return ParseConfidence.UNCERTAIN to "无法确定是收入还是支出"
+            return ParseConfidence.UNCERTAIN to "请确认是收入还是支出"
         }
 
         // 券 / 满减 / 福利：一律先确认（即使偶发带「支付」字样）
@@ -828,12 +843,12 @@ object NotificationParser {
             "省钱金额", "已省回"
         )
         if (couponNoise.any { rawText.contains(it) }) {
-            return ParseConfidence.UNCERTAIN to "疑似优惠/券类推送"
+            return ParseConfidence.UNCERTAIN to "可能是优惠券"
         }
         if ((rawText.contains("券") || rawText.contains("福利")) &&
             !hasStrongPaymentSignal(rawText)
         ) {
-            return ParseConfidence.UNCERTAIN to "疑似营销推送"
+            return ParseConfidence.UNCERTAIN to "可能是营销"
         }
 
         // 明确支出信号（全渠道）
@@ -860,7 +875,7 @@ object NotificationParser {
         return when {
             type == "expense" && clearExpense -> ParseConfidence.HIGH to null
             type == "income" && clearIncome -> ParseConfidence.HIGH to null
-            else -> ParseConfidence.UNCERTAIN to "未能明确识别为真实收支，请确认"
+            else -> ParseConfidence.UNCERTAIN to "请确认这笔收支"
         }
     }
 
@@ -1011,7 +1026,7 @@ object NotificationParser {
             rawText, amountHit.isClear, typeAmbiguous, type
         )
         val confidence = if (fullwidthCommaBetweenDigits) ParseConfidence.UNCERTAIN else assessed.first
-        val reason = if (fullwidthCommaBetweenDigits) "金额中的逗号需要确认" else assessed.second
+        val reason = if (fullwidthCommaBetweenDigits) "请核对金额" else assessed.second
 
         // 生成去重key
         val notificationKey = "$packageName:${System.currentTimeMillis() / 10000}:$amount:$type"

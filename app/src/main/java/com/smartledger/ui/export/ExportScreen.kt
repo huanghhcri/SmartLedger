@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -311,7 +312,7 @@ fun ExportScreen(
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     PreviewRow("时间跨度", timeSpanText)
-                    PreviewRow("包含字段", "日期 · 分类 · 金额 · 商户 · 备注")
+                    PreviewRow("包含字段", fieldList("日期", "分类", "金额", "商户", "备注"))
                 }
             }
 
@@ -517,7 +518,7 @@ private fun PreviewRow(label: String, value: String) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         Text(
@@ -530,9 +531,17 @@ private fun PreviewRow(label: String, value: String) {
             text = value,
             style = MaterialTheme.typography.bodyMedium,
             color = SmartLedgerColors.fg,
-            textAlign = TextAlign.End,
+            textAlign = TextAlign.Start,
+            lineHeight = 22.sp,
             modifier = Modifier.weight(1f)
         )
+    }
+}
+
+/** 每个字段内部不换行，放不下时从分隔点整段换到下一行。 */
+private fun fieldList(vararg fields: String): String {
+    return fields.joinToString("\u00A0·\u00A0\u200b") { field ->
+        field.toCharArray().joinToString("\u2060")
     }
 }
 

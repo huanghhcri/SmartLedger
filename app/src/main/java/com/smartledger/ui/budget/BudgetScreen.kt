@@ -218,7 +218,7 @@ fun BudgetScreen(
 
             item {
                 Text(
-                    text = "点金额单独设置，点图标更换，箭头调整顺序。各分类合计不能超过本月总预算",
+                    text = "各分类合计不能超过本月总预算",
                     style = MaterialTheme.typography.bodySmall,
                     color = SmartLedgerColors.fgSecondary,
                     modifier = Modifier.padding(horizontal = 20.dp)

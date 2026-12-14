@@ -28,6 +28,36 @@ class AlipayParseTest {
     }
 
     @Test
+    fun plainHuabeiRefundIsNotBlockedByAmountBecauseBalanceRefundsUseTheSameSentence() {
+        val spend = "你有一笔23.54元的支出，点击领取3个支付宝积分。使用花呗支付，确认收货的订单请及时还款。"
+        assertTrue(NotificationParser.isCreditProductPayment(spend))
+        assertNull(NotificationParser.parse("交易提醒", spend, alipay))
+        assertTrue(NotificationParser.shouldRememberSkippedCredit(spend))
+        assertEquals(2354L, NotificationParser.looseAmountCents(spend))
+
+        val refund = "你收到一笔23.54元退款，点此查看账单详情！"
+        assertFalse(NotificationParser.isCreditProductPayment(refund))
+        val parsed = NotificationParser.parse("退款提醒", refund, alipay)
+        assertEquals(23.54, parsed!!.amount, 0.001)
+        assertEquals("income", parsed.type)
+        assertEquals(2354L, com.smartledger.util.CurrencyUtil.toCents(parsed.amount))
+
+        assertFalse(NotificationParser.shouldRememberSkippedCredit("【花呗】您本期还款50元成功"))
+        assertFalse(
+            NotificationParser.shouldRememberSkippedCredit(
+                "你使用花呗支付了50元，1月9日将从银行卡自动扣款还款"
+            )
+        )
+        val bank = NotificationParser.parse(
+            "支付宝",
+            "你有一笔23.54元的退款已退回至招商银行储蓄卡",
+            alipay
+        )
+        assertEquals(23.54, bank!!.amount, 0.001)
+        assertEquals("income", bank.type)
+    }
+
+    @Test
     fun pocketAndRefundAmountsAreParsed() {
         val pay = NotificationParser.parse(
             "资金变动",

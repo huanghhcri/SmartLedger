@@ -6,9 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -47,16 +45,11 @@ fun RecordScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(SmartLedgerColors.bg)) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-        ) {
-            // ═══ 顶部：类型切换 ═══
+        Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 16.dp),
+                    .padding(top = 8.dp),
                 horizontalArrangement = Arrangement.Center
             ) {
                 TypeTab(
@@ -72,151 +65,80 @@ fun RecordScreen(
                 )
             }
 
-            // ═══ 金额显示 ═══
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 24.dp),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = "¥",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = SmartLedgerColors.fgSecondary,
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
-                    Text(
-                        text = amountText,
-                        style = MaterialTheme.typography.displayLarge.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 44.sp,
-                            letterSpacing = (-1).sp
-                        ),
-                        color = if (transactionType == "expense") SmartLedgerColors.expense else SmartLedgerColors.income
-                    )
-                }
-            }
-
-            // ═══ 商户名 ═══
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    Icons.Outlined.Person,
-                    contentDescription = null,
-                    tint = SmartLedgerColors.fgSecondary,
-                    modifier = Modifier.size(18.dp)
+                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    text = "¥",
+                    fontSize = 18.sp,
+                    color = SmartLedgerColors.fgSecondary,
+                    modifier = Modifier.padding(bottom = 4.dp, end = 2.dp)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                OutlinedTextField(
-                    value = merchant,
-                    onValueChange = { merchant = it },
-                    placeholder = {
-                        Text(
-                            "商户名称（如蒙牛、美团）…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = SmartLedgerColors.fgSecondary
-                        )
-                    },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color.Transparent,
-                        unfocusedBorderColor = Color.Transparent,
-                        cursorColor = SmartLedgerColors.accent
-                    ),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = SmartLedgerColors.fg
-                    )
+                Text(
+                    text = amountText,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 36.sp,
+                    color = if (transactionType == "expense") SmartLedgerColors.expense else SmartLedgerColors.income
                 )
+                IconButton(onClick = { amountText = handleKeyPress(amountText, "⌫") }) {
+                    Icon(Icons.Outlined.Backspace, contentDescription = "删除", tint = SmartLedgerColors.fgSecondary)
+                }
             }
 
-            // ═══ 备注 + 日期行 ═══
-            Row(
+            OutlinedTextField(
+                value = merchant,
+                onValueChange = { merchant = it },
+                placeholder = { Text("商户名称", color = SmartLedgerColors.fgSecondary) },
+                trailingIcon = {
+                    Text(
+                        text = "${java.util.Calendar.getInstance().get(java.util.Calendar.MONTH) + 1}月${java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_MONTH)}日",
+                        fontSize = 13.sp,
+                        color = SmartLedgerColors.fg,
+                        modifier = Modifier.padding(end = 12.dp)
+                    )
+                },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Outlined.Edit,
-                    contentDescription = null,
-                    tint = SmartLedgerColors.fgSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    placeholder = {
-                        Text(
-                            "添加备注…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = SmartLedgerColors.fgSecondary
-                        )
-                    },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color.Transparent,
-                        unfocusedBorderColor = Color.Transparent,
-                        cursorColor = SmartLedgerColors.accent
-                    ),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = SmartLedgerColors.fg
-                    )
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(
-                    Icons.Outlined.Info,
-                    contentDescription = null,
-                    tint = SmartLedgerColors.fgSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = "${java.util.Calendar.getInstance().get(java.util.Calendar.MONTH) + 1}月${java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_MONTH)}日",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SmartLedgerColors.fgSecondary
-                )
-            }
-
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 20.dp),
-                color = SmartLedgerColors.border,
-                thickness = 0.5.dp
+                    .padding(horizontal = 16.dp)
+                    .height(52.dp),
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = fieldColors()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it },
+                placeholder = { Text("添加备注", color = SmartLedgerColors.fgSecondary) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .height(52.dp),
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = fieldColors()
             )
 
-            // ═══ 支付渠道 ═══
             PaymentChannelPicker(
                 selected = paymentMethod,
                 onSelected = { paymentMethod = it },
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                showLabel = false,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
 
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 20.dp),
-                color = SmartLedgerColors.border,
-                thickness = 0.5.dp
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // ═══ 分类选择网格 ═══
             LazyVerticalGrid(
                 columns = GridCells.Fixed(4),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .heightIn(max = 280.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                userScrollEnabled = false
+                    .weight(1f)
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 items(categories) { category ->
                     CategoryItem(
@@ -227,99 +149,50 @@ fun RecordScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // ═══ 数字键盘 ═══
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
             ) {
-                val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫")
-
+                val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "记")
                 for (row in 0..3) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         for (col in 0..2) {
                             val key = keys[row * 3 + col]
+                            val save = key == "记"
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .height(42.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(SmartLedgerColors.surfaceHover)
-                                    .clickable { amountText = handleKeyPress(amountText, key) },
+                                    .background(if (save) SmartLedgerColors.accent else SmartLedgerColors.surface)
+                                    .clickable {
+                                        if (save) saveBill(
+                                            amountText, transactionType, selectedCategory, merchant, paymentMethod, note,
+                                            viewModel, onSaved
+                                        ) { amountText = "0"; selectedCategory = null; merchant = ""; note = "" }
+                                        else amountText = handleKeyPress(amountText, key)
+                                    },
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (key == "⌫") {
-                                    Icon(
-                                        Icons.Outlined.Backspace,
-                                        contentDescription = "删除",
-                                        tint = SmartLedgerColors.fg,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                } else {
-                                    Text(
-                                        text = key,
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Medium,
-                                        color = SmartLedgerColors.fg
-                                    )
-                                }
+                                Text(
+                                    text = if (save) "记一笔" else key,
+                                    fontSize = if (save) 15.sp else 20.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (save) Color.White else SmartLedgerColors.fg
+                                )
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
+                    if (row < 3) Spacer(modifier = Modifier.height(6.dp))
                 }
             }
-
-            // ═══ 记一笔按钮 ═══
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                TextButton(
-                    onClick = {
-                        val amount = amountText.toDoubleOrNull()
-                        val channel = paymentMethod.trim().ifBlank { "其他" }
-                        if (amount != null && amount > 0) {
-                            viewModel.saveTransaction(
-                                amount = amount,
-                                type = transactionType,
-                                categoryId = selectedCategory?.id,
-                                merchant = merchant.ifBlank { null },
-                                paymentMethod = channel,
-                                note = note.ifBlank { null },
-                                onSuccess = {
-                                    amountText = "0"
-                                    selectedCategory = null
-                                    merchant = ""
-                                    note = ""
-                                    // 保留上次渠道，连续记账更省事
-                                    onSaved()
-                                }
-                            )
-                        }
-                    }
-                ) {
-                    Text(
-                        text = "记一笔",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = SmartLedgerColors.accent
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(32.dp))
         }
     }
 }
-
 // ═══════════════════════════════════════════════════════
 // 类型切换标签
 // ═══════════════════════════════════════════════════════
@@ -404,6 +277,42 @@ private fun getCategoryIcon(name: String): ImageVector {
         else -> Icons.Outlined.MoreHoriz
     }
 }
+
+private fun saveBill(
+    amountText: String,
+    transactionType: String,
+    selectedCategory: Category?,
+    merchant: String,
+    paymentMethod: String,
+    note: String,
+    viewModel: RecordViewModel,
+    onSaved: () -> Unit,
+    reset: () -> Unit,
+) {
+    val amount = amountText.toDoubleOrNull() ?: return
+    if (amount <= 0) return
+    viewModel.saveTransaction(
+        amount = amount,
+        type = transactionType,
+        categoryId = selectedCategory?.id,
+        merchant = merchant.ifBlank { null },
+        paymentMethod = paymentMethod.trim().ifBlank { "其他" },
+        note = note.ifBlank { null },
+        onSuccess = {
+            reset()
+            onSaved()
+        }
+    )
+}
+
+@Composable
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = SmartLedgerColors.border,
+    unfocusedBorderColor = SmartLedgerColors.border,
+    focusedContainerColor = SmartLedgerColors.surface,
+    unfocusedContainerColor = SmartLedgerColors.surface,
+    cursorColor = SmartLedgerColors.accent,
+)
 
 // ═══════════════════════════════════════════════════════
 // 按键处理

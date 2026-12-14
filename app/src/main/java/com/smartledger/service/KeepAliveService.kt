@@ -14,7 +14,7 @@ import com.smartledger.util.NotificationStyle
 
 /**
  * 前台保活 + 监听重连巡检。
- * 未连上时积极 requestRebind，卡住时升级 forceReconnect；
+ * 未连上时只 requestRebind。停用再启用组件只留给用户点「恢复」，这里不要调用。
  * 已连接时不再周期性软重绑（避免把正常连接弄断）。
  */
 class KeepAliveService : Service() {

@@ -31,11 +31,28 @@ interface TransactionDao {
      */
     @Query(
         "SELECT * FROM transactions WHERE notificationKey = :key " +
-            "OR notificationKey LIKE :key || ',%' " +
-            "OR notificationKey LIKE '%,' || :key " +
-            "OR notificationKey LIKE '%,' || :key || ',%' LIMIT 1"
+            "OR notificationKey LIKE :prefix ESCAPE '\\' " +
+            "OR notificationKey LIKE :suffix ESCAPE '\\' " +
+            "OR notificationKey LIKE :middle ESCAPE '\\' LIMIT 1"
     )
-    suspend fun findByNoticeKey(key: String): Transaction?
+    suspend fun findByNoticeKeyEscaped(
+        key: String,
+        prefix: String,
+        suffix: String,
+        middle: String,
+    ): Transaction?
+
+    /**
+     * 一条交易可能挂了多个通知指纹（收银台 + 银行卡），用逗号拼在 notificationKey 里。
+     * 账单指纹可能带商户名，% 和 _ 要转义，避免 LIKE 误命中。
+     */
+    suspend fun findByNoticeKey(key: String): Transaction? {
+        val escaped = key
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        return findByNoticeKeyEscaped(key, "$escaped,%", "%,$escaped", "%,$escaped,%")
+    }
 
     @Query("SELECT * FROM transactions WHERE transactionTime BETWEEN :startTime AND :endTime ORDER BY transactionTime DESC")
     fun getByTimeRange(startTime: Long, endTime: Long): Flow<List<Transaction>>

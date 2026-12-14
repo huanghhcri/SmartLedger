@@ -308,34 +308,15 @@ class PaymentNotificationListener : NotificationListenerService() {
         )
 
         val amountCents = com.smartledger.util.CurrencyUtil.toCents(parsed.amount)
-        val refundToBank = NotificationParser.refundLandsInBank(text)
-        if (parsed.type == "income" &&
+        val creditRefund = parsed.type == "income" &&
             (text.contains("退款") || text.contains("退回")) &&
-            !refundToBank &&
-            SkippedCreditStore.consumeRefund(applicationContext, packageName, amountCents)
-        ) {
-            noticeKeys.forEach { ProcessedNoticeStore.mark(applicationContext, it) }
-            Log.d(TAG, "Refund matches skipped credit payment, skip: $text")
-            return
-        }
-
-        // 调试模式下弹出提示（文案与主页语气一致）
-        if (isDebugEnabled()) {
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                val typeLabel = if (parsed.type == "income") "收入" else "支出"
-                val conf = if (parsed.confidence == ParseConfidence.UNCERTAIN) " · 待确认" else ""
-                android.widget.Toast.makeText(
-                    applicationContext,
-                    "$typeLabel ¥${String.format("%.2f", parsed.amount)} · ${parsed.paymentMethod}$conf",
-                    android.widget.Toast.LENGTH_SHORT
-                ).show()
-            }
-        }
+            !NotificationParser.refundLandsInBank(text)
 
         val bookedAt = eventTime
         scope.launch {
             try {
                 var confirmId: Long? = null
+                var confirmReason: String? = null
                 DedupHelper.exclusive {
                     if (noticeKeys.any { ProcessedNoticeStore.isProcessed(applicationContext, it) }) {
                         return@exclusive
@@ -345,6 +326,35 @@ class PaymentNotificationListener : NotificationListenerService() {
                     if (noticeKeys.any { key -> dao.findByNoticeKey(key) != null }) {
                         noticeKeys.forEach { ProcessedNoticeStore.mark(applicationContext, it) }
                         Log.d(TAG, "Skip notice already stored: $text")
+                        return@exclusive
+                    }
+
+                    if (creditRefund &&
+                        SkippedCreditStore.consumeRefund(applicationContext, packageName, amountCents)
+                    ) {
+                        confirmReason = PendingConfirmStore.CREDIT_REFUND_REASON
+                        confirmId = PendingConfirmStore.put(
+                            context = applicationContext,
+                            amount = parsed.amount,
+                            type = parsed.type,
+                            merchant = parsed.merchant,
+                            paymentMethod = parsed.paymentMethod,
+                            notificationKey = DedupHelper.appendNoticeKeys(
+                                null,
+                                DedupHelper.withChannelHint(
+                                    noticeKeys,
+                                    parsed.channelHint,
+                                    parsed.notifyOrigin,
+                                ),
+                            ),
+                            transactionTime = bookedAt,
+                            reason = confirmReason,
+                            rawSnippet = parsed.rawSnippet,
+                            channelHint = parsed.channelHint,
+                            notifyOrigin = parsed.notifyOrigin,
+                        )
+                        noticeKeys.forEach { ProcessedNoticeStore.mark(applicationContext, it) }
+                        Log.d(TAG, "Credit-sized refund held for confirm: $text")
                         return@exclusive
                     }
 
@@ -424,7 +434,7 @@ class PaymentNotificationListener : NotificationListenerService() {
                                 DedupHelper.withChannelHint(noticeKeys, parsed.channelHint, parsed.notifyOrigin),
                             ),
                             transactionTime = bookedAt,
-                            reason = parsed.uncertainReason ?: "识别结果不够确定",
+                            reason = parsed.uncertainReason ?: "请再确认一次",
                             rawSnippet = parsed.rawSnippet,
                             channelHint = parsed.channelHint,
                             notifyOrigin = parsed.notifyOrigin,
@@ -455,7 +465,8 @@ class PaymentNotificationListener : NotificationListenerService() {
                 }
                 val pendingId = confirmId
                 if (pendingId != null) {
-                    mainHandler.post { showConfirmUi(pendingId, parsed) }
+                    val reason = confirmReason
+                    mainHandler.post { showConfirmUi(pendingId, parsed, reason) }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to save transaction", e)
@@ -473,14 +484,15 @@ class PaymentNotificationListener : NotificationListenerService() {
         return parsed.confidence == ParseConfidence.UNCERTAIN
     }
 
-    private fun showConfirmUi(pendingId: Long, parsed: ParsedPayment) {
-        Log.d(TAG, "Ask confirm pendingId=$pendingId reason=${parsed.uncertainReason}")
+    private fun showConfirmUi(pendingId: Long, parsed: ParsedPayment, reason: String? = null) {
+        val shown = reason ?: parsed.uncertainReason
+        Log.d(TAG, "Ask confirm pendingId=$pendingId reason=$shown")
         com.smartledger.util.NotificationStyle.notifyNeedsConfirm(
             applicationContext,
             pendingId,
             parsed.amount,
             parsed.paymentMethod,
-            parsed.uncertainReason
+            shown
         )
         try {
             val intent = android.content.Intent(

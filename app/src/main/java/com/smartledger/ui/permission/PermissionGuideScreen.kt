@@ -315,15 +315,7 @@ private fun isBatteryOptimizationIgnored(context: Context): Boolean {
 }
 
 private fun openNotificationListenerSettings(context: Context) {
-    try {
-        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        })
-    } catch (e: Exception) {
-        context.startActivity(Intent(Settings.ACTION_SETTINGS).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        })
-    }
+    com.smartledger.service.ListenerStatus.openListenerSettings(context)
 }
 
 private fun openOverlaySettings(context: Context) {

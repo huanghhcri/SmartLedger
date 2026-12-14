@@ -35,11 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.smartledger.data.db.AppDatabase
-import com.smartledger.data.db.entity.Transaction
-import com.smartledger.service.DedupHelper
 import com.smartledger.service.PendingConfirmStore
-import com.smartledger.service.SmartCategorizer
 import com.smartledger.ui.theme.SmartLedgerColors
 import com.smartledger.ui.theme.SmartLedgerTheme
 import com.smartledger.ui.theme.ThemeManager
@@ -77,7 +73,7 @@ class ConfirmPaymentActivity : ComponentActivity() {
         val pendingId = intent.getLongExtra(EXTRA_PENDING_ID, -1L)
         val pending = PendingConfirmStore.get(this, pendingId)
         if (pending == null) {
-            Toast.makeText(this, "确认信息已失效", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "这条记录已处理", Toast.LENGTH_SHORT).show()
             finish()
             return
         }
@@ -101,19 +97,12 @@ class ConfirmPaymentActivity : ComponentActivity() {
                 var saving by remember { mutableStateOf(false) }
 
                 fun dismissIgnore() {
-                    pending.notificationKey?.split(',')?.forEach { key ->
-                        com.smartledger.service.ProcessedNoticeStore.mark(
-                            this@ConfirmPaymentActivity,
-                            key.trim()
-                        )
-                    }
-                    PendingConfirmStore.remove(this, pendingId)
-                    NotificationStyle.cancelConfirm(this@ConfirmPaymentActivity, pendingId)
+                    PendingConfirmStore.ignore(this@ConfirmPaymentActivity, pendingId)
                     finish()
                 }
 
                 AlertDialog(
-                    onDismissRequest = { dismissIgnore() },
+                    onDismissRequest = { if (!saving) finish() },
                     shape = RoundedCornerShape(20.dp),
                     containerColor = SmartLedgerColors.surface,
                     titleContentColor = SmartLedgerColors.fg,
@@ -220,6 +209,11 @@ class ConfirmPaymentActivity : ComponentActivity() {
                                     color = SmartLedgerColors.fgSecondary
                                 )
                             }
+                            Text(
+                                "稍后可在「我的」的待确认中处理。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SmartLedgerColors.fgSecondary
+                            )
 
                             Spacer(modifier = Modifier.height(0.dp))
                         }
@@ -238,7 +232,8 @@ class ConfirmPaymentActivity : ComponentActivity() {
                                 }
                                 saving = true
                                 scope.launch {
-                                    val ok = saveConfirmed(
+                                    val ok = com.smartledger.service.PendingConfirmBooker.book(
+                                        context = applicationContext,
                                         pending = pending,
                                         amount = amount,
                                         type = type,
@@ -246,6 +241,14 @@ class ConfirmPaymentActivity : ComponentActivity() {
                                     )
                                     withContext(Dispatchers.Main) {
                                         saving = false
+                                        if (!ok) {
+                                            Toast.makeText(
+                                                this@ConfirmPaymentActivity,
+                                                "保存失败",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                            return@withContext
+                                        }
                                         PendingConfirmStore.remove(this@ConfirmPaymentActivity, pendingId)
                                         NotificationStyle.cancelConfirm(
                                             this@ConfirmPaymentActivity,
@@ -253,8 +256,7 @@ class ConfirmPaymentActivity : ComponentActivity() {
                                         )
                                         Toast.makeText(
                                             this@ConfirmPaymentActivity,
-                                            if (ok) "已记入 ¥${CurrencyUtil.format(amount)}"
-                                            else "保存失败",
+                                            "已记入 ¥${CurrencyUtil.format(amount)}",
                                             Toast.LENGTH_SHORT
                                         ).show()
                                         finish()
@@ -287,88 +289,4 @@ class ConfirmPaymentActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun saveConfirmed(
-        pending: PendingConfirmStore.Pending,
-        amount: Double,
-        type: String,
-        merchant: String?
-    ): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val db = AppDatabase.getInstance(applicationContext)
-            val amountCents = CurrencyUtil.toCents(amount)
-            DedupHelper.exclusive {
-                val duplicate = DedupHelper.findDuplicate(
-                    db.transactionDao(),
-                    amountCents,
-                    type,
-                    merchant,
-                    pending.paymentMethod,
-                    pending.transactionTime,
-                    pending.channelHint,
-                    pending.notifyOrigin,
-                )
-                if (duplicate != null) {
-                    val categories = db.categoryDao().getAllOnce()
-                    DedupHelper.absorbDuplicate(
-                        db.transactionDao(),
-                        duplicate,
-                        pending.paymentMethod,
-                        merchant,
-                        pending.transactionTime,
-                        listOfNotNull(pending.notificationKey),
-                        categories,
-                        pending.channelHint,
-                        pending.notifyOrigin,
-                    )
-                    return@exclusive true
-                }
-
-                var categoryId: Long? = null
-                try {
-                    val categories = db.categoryDao().getAllOnce()
-                    categoryId = SmartCategorizer.categorize(
-                        merchant = merchant,
-                        paymentMethod = pending.paymentMethod,
-                        note = null,
-                        categories = categories,
-                        type = type,
-                        channelHint = pending.channelHint
-                    )
-                } catch (_: Exception) {
-                }
-
-                val id = db.transactionDao().insert(
-                    Transaction(
-                        amount = amount,
-                        type = type,
-                        categoryId = categoryId,
-                        merchant = merchant,
-                        paymentMethod = pending.paymentMethod,
-                        note = pending.reason?.let { "确认入账：$it" },
-                        source = "auto",
-                        notificationKey = DedupHelper.appendNoticeKeys(
-                            pending.notificationKey,
-                            listOfNotNull(
-                                DedupHelper.hintToken(pending.channelHint),
-                                DedupHelper.originToken(pending.notifyOrigin),
-                            ),
-                        ),
-                        transactionTime = pending.transactionTime
-                    )
-                )
-                NotificationStyle.notifyPaymentDetected(
-                    applicationContext,
-                    amount,
-                    merchant,
-                    pending.paymentMethod,
-                    type,
-                    id
-                )
-                true
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            false
-        }
-    }
 }

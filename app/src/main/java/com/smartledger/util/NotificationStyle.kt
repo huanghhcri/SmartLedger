@@ -203,7 +203,7 @@ object NotificationStyle {
                 append(" · ")
                 append(reason)
             }
-            append(" · 点此确认或修改后入账")
+            append(" · 请点开确认")
         }
         val intent = Intent(context, com.smartledger.ConfirmPaymentActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -249,7 +249,7 @@ object NotificationStyle {
                 "请开启通知使用权后才能自动记账"
             com.smartledger.service.ListenerStatus.DisplayState.RECOVERING ->
                 if (com.smartledger.service.ListenerStatus.isStuck(context)) {
-                    "支付监听已断开，点按打开应用恢复"
+                    "自动记录已断开，点按恢复"
                 } else {
                     "正在重新连接支付监听…"
                 }
@@ -303,11 +303,13 @@ object NotificationStyle {
     fun notifyListenerDown(context: Context) {
         ensureChannels(context)
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val detail = "点此恢复自动记账"
         val notification = NotificationCompat.Builder(context, CHANNEL_LISTENER_ALERT)
             .setSmallIcon(R.drawable.ic_stat_notification)
             .setColor(accentColor(context))
-            .setContentTitle("支付监听未连接")
-            .setContentText("点按打开智能记账以恢复自动记账")
+            .setContentTitle("自动记录已断开")
+            .setContentText(detail)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
             .setContentIntent(openAppPendingIntent(context, ID_LISTENER_DOWN, repairListener = true))
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

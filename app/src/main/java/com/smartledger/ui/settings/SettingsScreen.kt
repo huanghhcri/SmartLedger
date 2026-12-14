@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,7 +18,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -127,8 +127,8 @@ fun SettingsScreen(
                     }
                     Text(
                         text = "设置",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
                         color = SmartLedgerColors.fg
                     )
                 }
@@ -144,8 +144,10 @@ fun SettingsScreen(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
+                        .padding(horizontal = 20.dp)
+                        .border(1.dp, SmartLedgerColors.border, RoundedCornerShape(16.dp)),
                     shape = RoundedCornerShape(16.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     colors = CardDefaults.cardColors(containerColor = SmartLedgerColors.surface)
                 ) {
                     Column {
@@ -189,13 +191,14 @@ fun SettingsScreen(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
+                        .padding(horizontal = 20.dp)
+                        .border(1.dp, SmartLedgerColors.border, RoundedCornerShape(16.dp)),
                     shape = RoundedCornerShape(16.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     colors = CardDefaults.cardColors(containerColor = SmartLedgerColors.surface)
                 ) {
                     Column {
                         SwitchItem(
-                            icon = Icons.Outlined.Download,
                             label = "自动备份",
                             description = "每周自动备份一次，只保留近 30 天的备份文件",
                             checked = autoBackupEnabled,
@@ -213,7 +216,6 @@ fun SettingsScreen(
                         )
                         DividerLine()
                         SwitchItem(
-                            icon = Icons.Outlined.Info,
                             label = "调试提示",
                             description = "自动记账时弹出 Toast 提示（排查问题用）",
                             checked = debugToastsEnabled,
@@ -228,6 +230,85 @@ fun SettingsScreen(
 
             item { Spacer(modifier = Modifier.height(20.dp)) }
 
+            item { SectionTitle("桌面与快捷") }
+            item {
+                var ballEnabled by remember { mutableStateOf(com.smartledger.service.FloatBallPrefs.isEnabled(context)) }
+                var ballSize by remember { mutableIntStateOf(com.smartledger.service.FloatBallPrefs.sizeDp(context)) }
+                var waitingOverlay by remember { mutableStateOf(false) }
+                val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner) {
+                    val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                        if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                            if (waitingOverlay) {
+                                waitingOverlay = false
+                                if (com.smartledger.service.FloatBallPrefs.canDraw(context)) {
+                                    com.smartledger.service.FloatBallPrefs.setEnabled(context, true)
+                                }
+                            }
+                            ballEnabled = com.smartledger.service.FloatBallPrefs.isEnabled(context)
+                            ballSize = com.smartledger.service.FloatBallPrefs.sizeDp(context)
+                            com.smartledger.service.FloatBallService.sync(context)
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .border(1.dp, SmartLedgerColors.border, RoundedCornerShape(16.dp)),
+                    shape = RoundedCornerShape(16.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                    colors = CardDefaults.cardColors(containerColor = SmartLedgerColors.surface)
+                ) {
+                    Column {
+                        SwitchItem(
+                            label = "悬浮球",
+                            description = "在其他应用上点开，看今天花了多少。默认关闭",
+                            checked = ballEnabled,
+                            onCheckedChange = { enabled ->
+                                if (enabled && !com.smartledger.service.FloatBallPrefs.canDraw(context)) {
+                                    waitingOverlay = true
+                                    context.startActivity(
+                                        Intent(
+                                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            Uri.parse("package:${context.packageName}")
+                                        )
+                                    )
+                                } else {
+                                    ballEnabled = enabled
+                                    com.smartledger.service.FloatBallPrefs.setEnabled(context, enabled)
+                                    com.smartledger.service.FloatBallService.sync(context)
+                                }
+                            }
+                        )
+                        if (ballEnabled) {
+                            DividerLine()
+                            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                Text(
+                                    "大小 ${ballSize}",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = SmartLedgerColors.fg
+                                )
+                                Slider(
+                                    value = ballSize.toFloat(),
+                                    onValueChange = { ballSize = it.toInt() },
+                                    onValueChangeFinished = {
+                                        com.smartledger.service.FloatBallPrefs.setSizeDp(context, ballSize)
+                                        com.smartledger.service.FloatBallService.sync(context)
+                                    },
+                                    valueRange = 40f..64f
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item { Spacer(modifier = Modifier.height(20.dp)) }
+
             // ═══ 自动记账 ═══
             item {
                 SectionTitle("自动记账")
@@ -236,13 +317,14 @@ fun SettingsScreen(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
+                        .padding(horizontal = 20.dp)
+                        .border(1.dp, SmartLedgerColors.border, RoundedCornerShape(16.dp)),
                     shape = RoundedCornerShape(16.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     colors = CardDefaults.cardColors(containerColor = SmartLedgerColors.surface)
                 ) {
                     Column {
                         SwitchItem(
-                            icon = Icons.Outlined.Info,
                             label = "模糊账单需确认",
                             description = "金额截断、券类推送等不确定时，先弹窗确认并可改金额",
                             checked = confirmUncertain,
@@ -253,7 +335,6 @@ fun SettingsScreen(
                         )
                         DividerLine()
                         SwitchItem(
-                            icon = Icons.Outlined.Info,
                             label = "全部自动记账需确认",
                             description = "微信/支付宝/银行卡等所有识别结果都先确认再入账",
                             checked = confirmAllAuto,
@@ -264,13 +345,11 @@ fun SettingsScreen(
                         )
                         DividerLine()
                         MenuSettingItem(
-                            icon = Icons.Outlined.Notifications,
                             label = "通知使用权",
                             onClick = { openNotificationListenerSettings(context) }
                         )
                         DividerLine()
                         MenuSettingItem(
-                            icon = Icons.Outlined.Layers,
                             label = "悬浮窗权限",
                             onClick = {
                                 try {
@@ -283,7 +362,6 @@ fun SettingsScreen(
                         )
                         DividerLine()
                         MenuSettingItem(
-                            icon = Icons.Outlined.BatteryStd,
                             label = "电池优化",
                             onClick = {
                                 try {
@@ -330,8 +408,8 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = "1. 安装或更新 App 后：系统会强制关闭通知使用权，需重新开启一次（Android 限制，无法跳过）。\n" +
-                                    "2. 日常杀后台导致断开：应用会自动尝试重连；若仍无效，请关掉再打开「智能记账」的通知使用权。\n" +
-                                    "3. 建议同时关闭电池优化、锁定后台，减少被系统杀掉。",
+                                    "2. 日常杀后台导致断开：打开应用会先尝试重连。仍无效时，点下面打开「智能记账」这一项，把开关关掉再打开。\n" +
+                                    "3. 请允许自启动和后台高耗电，并在最近任务里锁定本应用。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = SmartLedgerColors.fgSecondary,
                                 lineHeight = 20.sp
@@ -358,25 +436,24 @@ fun SettingsScreen(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
+                        .padding(horizontal = 20.dp)
+                        .border(1.dp, SmartLedgerColors.border, RoundedCornerShape(16.dp)),
                     shape = RoundedCornerShape(16.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     colors = CardDefaults.cardColors(containerColor = SmartLedgerColors.surface)
                 ) {
                     Column {
                         MenuSettingItem(
-                            icon = Icons.Outlined.Email,
                             label = "反馈建议",
                             onClick = onNavigateToFeedback
                         )
                         DividerLine()
                         MenuSettingItem(
-                            icon = Icons.Outlined.Description,
                             label = "隐私政策",
                             onClick = onNavigateToPrivacy
                         )
                         DividerLine()
                         MenuSettingItem(
-                            icon = Icons.Outlined.Refresh,
                             label = "检查更新",
                             subtitle = if (isCheckingUpdate) "检查中..." else null,
                             onClick = {
@@ -405,7 +482,6 @@ fun SettingsScreen(
                         )
                         DividerLine()
                         MenuSettingItem(
-                            icon = Icons.Outlined.Info,
                             label = "版本号",
                             subtitle = appVersionLabel,
                             onClick = { }
@@ -540,10 +616,10 @@ fun SettingsScreen(
 private fun SectionTitle(title: String) {
     Text(
         text = title,
-        style = MaterialTheme.typography.titleSmall,
+        fontSize = 13.sp,
         fontWeight = FontWeight.Medium,
         color = SmartLedgerColors.fgSecondary,
-        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+        modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp)
     )
 }
 
@@ -556,6 +632,13 @@ private fun ThemeOption(label: String, selected: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Text(
+            text = label,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+            color = SmartLedgerColors.fg,
+            modifier = Modifier.weight(1f)
+        )
         RadioButton(
             selected = selected,
             onClick = onClick,
@@ -564,18 +647,11 @@ private fun ThemeOption(label: String, selected: Boolean, onClick: () -> Unit) {
                 unselectedColor = SmartLedgerColors.fgSecondary
             )
         )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = SmartLedgerColors.fg
-        )
     }
 }
 
 @Composable
 private fun SwitchItem(
-    icon: ImageVector,
     label: String,
     description: String,
     checked: Boolean,
@@ -584,26 +660,33 @@ private fun SwitchItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            icon,
-            contentDescription = label,
-            tint = SmartLedgerColors.fg,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge, color = SmartLedgerColors.fg)
-            Text(description, style = MaterialTheme.typography.bodySmall, color = SmartLedgerColors.fgSecondary)
+            Text(
+                label,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                color = SmartLedgerColors.fg
+            )
+            Text(
+                description,
+                modifier = Modifier.padding(top = 3.dp),
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = SmartLedgerColors.fgSecondary
+            )
         }
+        Spacer(modifier = Modifier.width(12.dp))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = SmartLedgerColors.accent,
-                checkedTrackColor = SmartLedgerColors.accentDim
+                checkedThumbColor = androidx.compose.ui.graphics.Color.White,
+                checkedTrackColor = SmartLedgerColors.accent,
+                uncheckedThumbColor = androidx.compose.ui.graphics.Color.White,
+                uncheckedTrackColor = SmartLedgerColors.border
             )
         )
     }
@@ -611,7 +694,6 @@ private fun SwitchItem(
 
 @Composable
 private fun MenuSettingItem(
-    icon: ImageVector,
     label: String,
     subtitle: String? = null,
     onClick: () -> Unit
@@ -623,14 +705,28 @@ private fun MenuSettingItem(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = label, tint = SmartLedgerColors.fg, modifier = Modifier.size(22.dp))
-        Spacer(modifier = Modifier.width(14.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = SmartLedgerColors.fg, modifier = Modifier.weight(1f))
-        if (subtitle != null) {
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = SmartLedgerColors.fgSecondary)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                label,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                color = SmartLedgerColors.fg
+            )
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    modifier = Modifier.padding(top = 3.dp),
+                    fontSize = 13.sp,
+                    color = SmartLedgerColors.fgSecondary
+                )
+            }
         }
-        Spacer(modifier = Modifier.width(4.dp))
-        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = SmartLedgerColors.fgSecondary, modifier = Modifier.size(20.dp))
+        Icon(
+            Icons.Outlined.ChevronRight,
+            contentDescription = null,
+            tint = SmartLedgerColors.fgSecondary,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 
@@ -644,20 +740,5 @@ private fun DividerLine() {
 }
 
 private fun openNotificationListenerSettings(context: Context) {
-    try {
-        context.startActivity(
-            Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-        )
-    } catch (_: Exception) {
-        try {
-            context.startActivity(
-                Intent(android.provider.Settings.ACTION_SETTINGS).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            )
-        } catch (_: Exception) {
-        }
-    }
+    com.smartledger.service.ListenerStatus.openListenerSettings(context)
 }

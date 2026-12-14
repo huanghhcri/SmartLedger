@@ -61,6 +61,10 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name=".service.FloatBallService"
+            android:exported="false" />
+
         <!-- 悬浮窗确认服务 -->
         <service
             android:name=".service.FloatingWindowService"

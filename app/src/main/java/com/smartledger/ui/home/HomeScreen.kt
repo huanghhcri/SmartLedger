@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -42,6 +43,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 fun HomeScreen(
     onNavigateToRecord: () -> Unit = {},
     onNavigateToSearch: () -> Unit = {},
+    onNavigateToPending: () -> Unit = {},
+    onNavigateToCalendar: (String) -> Unit = {},
     onExport: () -> Unit = {},
     viewModel: HomeViewModel = viewModel()
 ) {
@@ -62,19 +65,20 @@ fun HomeScreen(
         recentTransactions.groupBy { DateUtil.formatDate(it.transactionTime) }
     }
 
-    // 回到前台时刷新今日/本月区间（跨日不重启进程也能更新）
+    val nickname = context.getSharedPreferences("smart_ledger", Context.MODE_PRIVATE)
+        .getString("nickname", "记账用户") ?: "记账用户"
+    var pendingCount by remember { mutableIntStateOf(0) }
+    // 回到前台时刷新日期区间，并看还有没有待确认账单
     DisposableEffect(lifecycleOwner) {
         val observer = object : androidx.lifecycle.DefaultLifecycleObserver {
             override fun onResume(owner: androidx.lifecycle.LifecycleOwner) {
                 viewModel.refreshDateRange()
+                pendingCount = com.smartledger.service.PendingConfirmStore.list(context).size
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-
-    val nickname = context.getSharedPreferences("smart_ledger", Context.MODE_PRIVATE)
-        .getString("nickname", "记账用户") ?: "记账用户"
 
     var showMenu by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<Transaction?>(null) }
@@ -101,6 +105,15 @@ fun HomeScreen(
                     onNavigateToSearch = onNavigateToSearch,
                     onExport = onExport
                 )
+            }
+
+            if (pendingCount > 0) {
+                item {
+                    PendingConfirmBanner(
+                        count = pendingCount,
+                        onClick = onNavigateToPending
+                    )
+                }
             }
 
             item { Spacer(modifier = Modifier.height(16.dp)) }
@@ -133,7 +146,7 @@ fun HomeScreen(
                     isCurrentMonth = isCurrentMonth,
                     onPrevious = { viewModel.previousMonth() },
                     onNext = { viewModel.nextMonth() },
-                    onGoCurrent = { viewModel.goToCurrentMonth() }
+                    onOpenMonth = { onNavigateToCalendar(selectedYearMonth) }
                 )
             }
 
@@ -339,6 +352,41 @@ fun HomeScreen(
     }
 }
 
+@Composable
+private fun PendingConfirmBanner(count: Int, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 16.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(SmartLedgerColors.accentDim)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            Icons.AutoMirrored.Outlined.FactCheck,
+            contentDescription = null,
+            tint = SmartLedgerColors.accent,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = "$count 笔账单待确认",
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = SmartLedgerColors.fg,
+            modifier = Modifier.weight(1f)
+        )
+        Icon(
+            Icons.Outlined.ChevronRight,
+            contentDescription = null,
+            tint = SmartLedgerColors.fgSecondary,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
 // ═══════════════════════════════════════════════════════
 // 问候语头部
 // ═══════════════════════════════════════════════════════
@@ -528,7 +576,7 @@ private fun MonthSwitcher(
     isCurrentMonth: Boolean,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    onGoCurrent: () -> Unit
+    onOpenMonth: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -547,7 +595,7 @@ private fun MonthSwitcher(
                 tint = SmartLedgerColors.fg
             )
         }
-        TextButton(onClick = onGoCurrent) {
+        TextButton(onClick = onOpenMonth) {
             Text(
                 text = if (isCurrentMonth) "$yearMonth（本月）" else yearMonth,
                 fontWeight = FontWeight.SemiBold,

@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
 
     /** 每次从「监听已断开」通知进入都加一，保证重复点击也会重新处理 */
     var repairListenerSeq by mutableStateOf(0)
+    var openRecordSeq by mutableStateOf(0)
         private set
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -100,6 +101,10 @@ class MainActivity : ComponentActivity() {
 
     private fun applyIncomingIntent(intent: Intent?) {
         deepLinkTransactionId = intent?.getLongExtra(EXTRA_OPEN_TRANSACTION_ID, -1L) ?: -1L
+        if (intent?.getBooleanExtra(EXTRA_OPEN_RECORD, false) == true) {
+            openRecordSeq += 1
+            intent.removeExtra(EXTRA_OPEN_RECORD)
+        }
         if (intent?.getBooleanExtra(EXTRA_REPAIR_LISTENER, false) == true) {
             repairListenerSeq += 1
             intent.removeExtra(EXTRA_REPAIR_LISTENER)
@@ -114,6 +119,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_TRANSACTION_ID = "openTransactionId"
         const val EXTRA_REPAIR_LISTENER = "repairListener"
+        const val EXTRA_OPEN_RECORD = "openRecord"
     }
 }
 
@@ -184,7 +190,9 @@ fun MainApp() {
 
                 if (!enabled) {
                     pendingReconnectCheck = false
-                    if (com.smartledger.service.ListenerStatus.shouldPromptAfterUpdate(context)) {
+                    if (com.smartledger.service.ListenerStatus.hasAccessMismatch(context)) {
+                        showReconnectFailed = true
+                    } else if (com.smartledger.service.ListenerStatus.shouldPromptAfterUpdate(context)) {
                         // 覆盖安装后系统强制撤销：必须提示重新开启（仅此一次）
                         showUpdateNlsPrompt = true
                     } else if (!isFirstLaunch &&
@@ -214,10 +222,19 @@ fun MainApp() {
 
     // 从「监听已断开」通知点进来：回到首页、立即重连，仍失败再弹出恢复说明
     val repairListenerSeq = (context as? MainActivity)?.repairListenerSeq ?: 0
+    val openRecordSeq = (context as? MainActivity)?.openRecordSeq ?: 0
+    LaunchedEffect(openRecordSeq) {
+        if (openRecordSeq <= 0) return@LaunchedEffect
+        navController.navigate(Screen.Record.route) {
+            launchSingleTop = true
+        }
+    }
     LaunchedEffect(repairListenerSeq) {
         if (repairListenerSeq <= 0) return@LaunchedEffect
         com.smartledger.util.NotificationStyle.cancelListenerDown(context)
-        com.smartledger.service.ListenerStatus.repairConnection(context)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.smartledger.service.ListenerStatus.repairConnection(context, userInitiated = true)
+        }
         com.smartledger.service.KeepAliveService.start(context)
         navController.navigate(Screen.Home.route) {
             popUpTo(Screen.Home.route) { inclusive = true }
@@ -421,6 +438,10 @@ fun MainApp() {
         ) {
             composable(Screen.Home.route) {
                 HomeScreen(
+                    onNavigateToPending = { navController.navigate("pending") },
+                    onNavigateToCalendar = { month ->
+                        navController.navigate("calendar/$month")
+                    },
                     onNavigateToRecord = {
                         navController.navigate(Screen.Record.route) {
                             popUpTo(Screen.Home.route) { saveState = true }
@@ -456,6 +477,11 @@ fun MainApp() {
             }
             composable(Screen.Profile.route) {
                 ProfileScreen(
+                    onNavigateToPending = { navController.navigate("pending") },
+                    onNavigateToBillImport = { navController.navigate("bill-import") },
+                    onNavigateToCalendar = {
+                        navController.navigate("calendar/${com.smartledger.util.DateUtil.getCurrentYearMonth()}")
+                    },
                     onNavigateToBudget = {
                         navController.navigate("budget")
                     },
@@ -471,6 +497,22 @@ fun MainApp() {
                     onExport = {
                         navController.navigate("export")
                     }
+                )
+            }
+            composable("bill-import") {
+                com.smartledger.ui.importing.BillImportScreen(
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("calendar/{month}") { entry ->
+                com.smartledger.ui.calendar.BillCalendarScreen(
+                    startMonth = entry.arguments?.getString("month").orEmpty(),
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("pending") {
+                com.smartledger.ui.pending.PendingConfirmScreen(
+                    onBack = { navController.popBackStack() }
                 )
             }
             composable("budget") {
@@ -608,21 +650,12 @@ fun MainApp() {
         SmartLedgerDialog(
             onDismissRequest = { showReconnectFailed = false },
             iconTint = SmartLedgerColors.expense,
-            title = "支付监听连接已断开",
-            text = "从最近任务划掉应用后，系统会断开支付监听。红米等机型上，只显示「正在重新连接」并不会自己连上。\n\n请到「通知使用权」把「智能记账」关掉，再打开，然后回到本应用。",
-            confirmText = "去重新开启",
+            title = "自动记账已暂停",
+            content = { com.smartledger.ui.components.ListenerPausedBody() },
+            confirmText = "去恢复",
             onConfirm = {
                 showReconnectFailed = false
-                com.smartledger.service.ListenerStatus.repairConnection(context)
-                try {
-                    context.startActivity(
-                        android.content.Intent(
-                            android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS
-                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                } catch (_: Exception) {
-                    navController.navigate("permission")
-                }
+                com.smartledger.service.ListenerStatus.openListenerSettings(context)
             },
             dismissText = "稍后再说",
             onDismiss = { showReconnectFailed = false }

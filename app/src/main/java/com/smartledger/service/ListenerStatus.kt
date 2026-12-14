@@ -3,8 +3,11 @@ package com.smartledger.service
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.Looper
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.util.Log
@@ -17,7 +20,7 @@ import java.util.concurrent.atomic.AtomicLong
  * 说明（Android 系统限制）：
  * - 安装 / 覆盖更新后，系统会撤销通知使用权，应用无法静默恢复，必须用户重新打开一次。
  * - 进程被杀、binder 断开但设置仍勾选时，可用 requestRebind 自动恢复，无需用户操作。
- * - 禁止频繁 disable/enable 监听组件，部分机型会导致永久断连。
+ * - 自动巡检只 requestRebind。停用再启用组件只在用户点「恢复」时做一次，并留下标记，进程被杀也能在下次启动启用回来。
  */
 object ListenerStatus {
 
@@ -31,6 +34,7 @@ object ListenerStatus {
     private const val KEY_LAST_FORCE_RECONNECT = "nls_last_force_reconnect"
     private const val KEY_LAST_ALIVE_AT = "nls_last_alive_at"
     private const val KEY_STUCK = "nls_stuck"
+    private const val KEY_DISABLING = "nls_component_disabling"
 
     /** 设置里已关闭 */
     const val PROMPT_DISABLED = "disabled"
@@ -42,29 +46,126 @@ object ListenerStatus {
     private val lastForceAt = AtomicLong(0L)
 
     fun isEnabledInSettings(context: Context): Boolean {
-        // API 27+：官方接口更可靠
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+        val managerGranted = managerSaysGranted(context)
+        val secure = readSecureListeners(context)
+        if (ListenerRecovery.needsRegrant(managerGranted, secure.readOk, secure.flat, context.packageName)) {
+            return false
+        }
+        if (managerGranted) return true
+        return ListenerRecovery.secureListContainsListener(secure.flat, context.packageName)
+    }
+
+    /** 系统说已授权，授权名单里却没有这项。这时重连不会成功，要用户关掉再打开。 */
+    fun hasAccessMismatch(context: Context): Boolean {
+        val secure = readSecureListeners(context)
+        return ListenerRecovery.needsRegrant(
+            managerSaysGranted(context),
+            secure.readOk,
+            secure.flat,
+            context.packageName,
+        )
+    }
+
+    fun disconnectGuide(): String = ListenerRecovery.DISCONNECT_NOTICE
+
+    /**
+     * 打开系统里「智能记账」这一项的通知使用权开关。
+     * Android 11 以下或该页不存在时，退回整份名单。
+     */
+    fun openListenerSettings(context: Context) {
+        val cn = ComponentName(context, PaymentNotificationListener::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
-                val nm = context.getSystemService(NotificationManager::class.java)
-                val cn = ComponentName(context, PaymentNotificationListener::class.java)
-                if (nm != null && nm.isNotificationListenerAccessGranted(cn)) {
-                    return true
-                }
+                context.startActivity(
+                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).apply {
+                        putExtra(
+                            Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                            cn.flattenToString(),
+                        )
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+                return
             } catch (e: Exception) {
-                Log.w(TAG, "isNotificationListenerAccessGranted failed", e)
+                Log.w(TAG, "detail listener settings unavailable", e)
             }
         }
-        val flat = Settings.Secure.getString(
-            context.contentResolver,
-            "enabled_notification_listeners"
-        )
-        if (flat.isNullOrEmpty()) return false
-        val pkg = context.packageName
-        return flat.contains(pkg) && (
-            flat.contains("PaymentNotificationListener") ||
-                flat.contains("$pkg/.service.PaymentNotificationListener") ||
-                flat.contains("$pkg/com.smartledger.service.PaymentNotificationListener")
+        try {
+            context.startActivity(
+                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
             )
+        } catch (e: Exception) {
+            Log.w(TAG, "listener settings list unavailable", e)
+            try {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:${context.packageName}")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+            } catch (e2: Exception) {
+                Log.w(TAG, "app details unavailable", e2)
+            }
+        }
+    }
+
+    /**
+     * 上次停用组件时进程被杀，标记还在，或组件停在关闭。启动时无条件启用回来。
+     */
+    fun healDisabledComponent(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val flagged = prefs.getBoolean(KEY_DISABLING, false)
+        val cn = ComponentName(context, PaymentNotificationListener::class.java)
+        val disabledByUs = try {
+            context.packageManager.getComponentEnabledSetting(cn) ==
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        } catch (e: Exception) {
+            Log.w(TAG, "read component state failed", e)
+            false
+        }
+        if (!flagged && !disabledByUs) return
+        try {
+            context.packageManager.setComponentEnabledSetting(
+                cn,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            )
+            prefs.edit().putBoolean(KEY_DISABLING, false).commit()
+            Log.w(TAG, "healed listener component flagged=$flagged")
+        } catch (e: Exception) {
+            Log.e(TAG, "healDisabledComponent failed", e)
+        }
+    }
+
+    private fun managerSaysGranted(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return false
+        return try {
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return false
+            val cn = ComponentName(context, PaymentNotificationListener::class.java)
+            nm.isNotificationListenerAccessGranted(cn)
+        } catch (e: Exception) {
+            Log.w(TAG, "isNotificationListenerAccessGranted failed", e)
+            false
+        }
+    }
+
+    private data class SecureListeners(val readOk: Boolean, val flat: String?)
+
+    private fun readSecureListeners(context: Context): SecureListeners {
+        return try {
+            SecureListeners(
+                readOk = true,
+                flat = Settings.Secure.getString(
+                    context.contentResolver,
+                    "enabled_notification_listeners",
+                ).orEmpty(),
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "read enabled_notification_listeners failed", e)
+            SecureListeners(readOk = false, flat = null)
+        }
     }
 
     fun setConnected(context: Context, connected: Boolean) {
@@ -232,17 +333,25 @@ object ListenerStatus {
     }
 
     /**
-     * 用户手动修复：只重新启用组件并 requestRebind，不再 disable。
-     * 红米 / HyperOS 上反复拆组件会把监听拆死，之后再开通知权限也绑不回来。
+     * 用户点「恢复」时，只有 vivo、iQOO 才停用再启用组件。其它品牌只 requestRebind。
+     * 自动巡检不要传 userInitiated。用户这条必须在后台线程调用。
      */
-    fun repairConnection(context: Context): Boolean {
+    fun repairConnection(context: Context, userInitiated: Boolean = false): Boolean {
+        healDisabledComponent(context)
         if (!isEnabledInSettings(context)) {
             setConnected(context, false)
             return false
         }
-        val cn = ComponentName(context, PaymentNotificationListener::class.java)
-        ensureComponentEnabled(context, cn)
-        return requestRebind(context, force = true)
+        if (!userInitiated || !ListenerRecovery.allowsComponentToggle(Build.MANUFACTURER, Build.BRAND)) {
+            val cn = ComponentName(context, PaymentNotificationListener::class.java)
+            ensureComponentEnabled(context, cn)
+            return requestRebind(context, force = true)
+        }
+        return forceReconnect(
+            context,
+            bypassCooldown = false,
+            cooldownMs = ListenerRecovery.USER_COOLDOWN_MS,
+        )
     }
 
     /**
@@ -263,10 +372,24 @@ object ListenerStatus {
         val last = maxOf(lastForceAt.get(), prefs.getLong(KEY_LAST_FORCE_RECONNECT, 0L))
         if (!bypassCooldown && now - last < cooldownMs) {
             Log.d(TAG, "forceReconnect skipped (cooldown ${cooldownMs / 1000}s)")
-            return false
+            return requestRebind(context, force = true)
+        }
+        if (Looper.getMainLooper().isCurrentThread) {
+            Log.w(TAG, "forceReconnect skipped on main thread")
+            return requestRebind(context, force = true)
+        }
+        if (!ListenerRecovery.allowsComponentToggle(Build.MANUFACTURER, Build.BRAND)) {
+            Log.w(TAG, "forceReconnect refused on ${Build.MANUFACTURER}")
+            return requestRebind(context, force = true)
         }
         val cn = ComponentName(context, PaymentNotificationListener::class.java)
         val pm = context.packageManager
+        // 冷却和拆解标记都在停用前写入。重开失败也不能马上再拆一次。
+        prefs.edit()
+            .putBoolean(KEY_DISABLING, true)
+            .putLong(KEY_LAST_FORCE_RECONNECT, now)
+            .commit()
+        lastForceAt.set(now)
         return try {
             pm.setComponentEnabledSetting(
                 cn,
@@ -287,8 +410,7 @@ object ListenerStatus {
                 )
                 Thread.sleep(200)
                 NotificationListenerService.requestRebind(cn)
-                lastForceAt.set(now)
-                prefs.edit().putLong(KEY_LAST_FORCE_RECONNECT, now).apply()
+                prefs.edit().putBoolean(KEY_DISABLING, false).commit()
                 Log.d(TAG, "forceReconnect: component re-enabled + requestRebind")
             } catch (e: Exception) {
                 Log.e(TAG, "forceReconnect re-enable failed", e)

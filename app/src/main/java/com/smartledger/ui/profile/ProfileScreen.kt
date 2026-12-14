@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -26,6 +27,9 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun ProfileScreen(
+    onNavigateToPending: () -> Unit = {},
+    onNavigateToBillImport: () -> Unit = {},
+    onNavigateToCalendar: () -> Unit = {},
     onNavigateToBudget: () -> Unit = {},
     onNavigateToCategory: () -> Unit = {},
     onNavigateToSettings: () -> Unit = {},
@@ -38,6 +42,18 @@ fun ProfileScreen(
     // 昵称
     var nickname by remember { mutableStateOf(prefs.getString("nickname", "记账用户") ?: "记账用户") }
     var showEditName by remember { mutableStateOf(false) }
+
+    var pendingCount by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onResume(owner: androidx.lifecycle.LifecycleOwner) {
+                pendingCount = com.smartledger.service.PendingConfirmStore.list(context).size
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // 陪伴天数
     var daysSinceFirst by remember { mutableStateOf(1) }
@@ -121,6 +137,37 @@ fun ProfileScreen(
                     .padding(horizontal = 20.dp)
                     .background(SmartLedgerColors.surface, RoundedCornerShape(16.dp))
             ) {
+                MenuItem(
+                    icon = Icons.AutoMirrored.Outlined.FactCheck,
+                    label = "待确认",
+                    detail = if (pendingCount > 0) "$pendingCount 笔" else null,
+                    onClick = onNavigateToPending
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = SmartLedgerColors.border,
+                    thickness = 0.5.dp
+                )
+                MenuItem(
+                    icon = Icons.Outlined.CalendarMonth,
+                    label = "账单日历",
+                    onClick = onNavigateToCalendar
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = SmartLedgerColors.border,
+                    thickness = 0.5.dp
+                )
+                MenuItem(
+                    icon = Icons.Outlined.FileDownload,
+                    label = "账单导入",
+                    onClick = onNavigateToBillImport
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = SmartLedgerColors.border,
+                    thickness = 0.5.dp
+                )
                 MenuItem(
                     icon = Icons.Outlined.Schedule,
                     label = "预算管理",
@@ -214,7 +261,8 @@ fun ProfileScreen(
 private fun MenuItem(
     icon: ImageVector,
     label: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    detail: String? = null,
 ) {
     Row(
         modifier = Modifier
@@ -236,6 +284,14 @@ private fun MenuItem(
             color = SmartLedgerColors.fg,
             modifier = Modifier.weight(1f)
         )
+        if (!detail.isNullOrBlank()) {
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodyMedium,
+                color = SmartLedgerColors.accent
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+        }
         Icon(
             Icons.Outlined.ChevronRight,
             contentDescription = null,

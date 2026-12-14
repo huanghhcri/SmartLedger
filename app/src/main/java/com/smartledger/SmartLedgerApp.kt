@@ -1,6 +1,7 @@
 package com.smartledger
 
 import android.app.Application
+import com.smartledger.service.FloatBallService
 import com.smartledger.data.db.AppDatabase
 import com.smartledger.data.repository.BudgetRepository
 import com.smartledger.data.repository.CategoryRepository
@@ -20,6 +21,8 @@ class SmartLedgerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // 上次重建绑定时若被系统杀掉，组件可能停在关闭。先启用回来，再做别的。
+        ListenerStatus.healDisabledComponent(this)
         // 主题与主界面一致，供确认弹窗等独立 Activity 使用
         val prefs = getSharedPreferences("smart_ledger", MODE_PRIVATE)
         val savedTheme = prefs.getString("theme_mode", "SYSTEM")
@@ -41,5 +44,6 @@ class SmartLedgerApp : Application() {
             com.smartledger.service.KeepAliveService.start(this)
             ListenerStatus.ensureListening(this)
         }
+        FloatBallService.sync(this)
     }
 }
