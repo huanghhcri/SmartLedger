@@ -16,6 +16,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 发布事件默认检出标签，处于游离状态，无法 git push。徽章始终提交到 master。
+          ref: master
       - name: Refresh badge images
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
