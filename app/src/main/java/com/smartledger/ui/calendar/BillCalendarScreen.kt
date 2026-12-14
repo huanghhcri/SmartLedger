@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -79,24 +80,23 @@ fun BillCalendarScreen(
     val dayItems = transactions.filter { BillCalendar.dayOfMonth(it.transactionTime) == selectedDay }
     val dayMoney = money[selectedDay] ?: BillCalendar.DayMoney(0.0, 0.0)
 
-    Column(modifier = Modifier.fillMaxSize().background(SmartLedgerColors.bg)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回", tint = SmartLedgerColors.fg)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(SmartLedgerColors.bg),
+        contentPadding = PaddingValues(bottom = 24.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回", tint = SmartLedgerColors.fg)
+                }
+                Text("账单日历", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = SmartLedgerColors.fg)
             }
-            Text("账单日历", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = SmartLedgerColors.fg)
         }
-        Text(
-            text = "点某一天，只看这一天的账。金额还是原来的账，不会另外记一笔。",
-            fontSize = 13.sp,
-            lineHeight = 20.sp,
-            color = SmartLedgerColors.fgSecondary,
-            modifier = Modifier.padding(horizontal = 20.dp)
-        )
-        Row(
+        item {
+            Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 12.dp)
@@ -122,28 +122,29 @@ fun BillCalendarScreen(
                 )
             }
         }
-        WeekHeader()
-        MonthGrid(
-            yearMonth = yearMonth,
-            money = money,
-            selectedDay = selectedDay,
-            onSelect = { selectedDay = it }
-        )
-        DaySummary(yearMonth, selectedDay, dayMoney)
-        LazyColumn(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            if (dayItems.isEmpty()) {
-                item {
-                    Text(
-                        "这一天没有账",
-                        color = SmartLedgerColors.fgSecondary,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
-            } else {
-                items(dayItems, key = { it.id }) { transaction ->
-                    DayRow(transaction, categories)
-                }
+        }
+        item { WeekHeader() }
+        item {
+            MonthGrid(
+                yearMonth = yearMonth,
+                money = money,
+                selectedDay = selectedDay,
+                onSelect = { selectedDay = it }
+            )
+        }
+        item { DaySummary(yearMonth, selectedDay, dayMoney) }
+        if (dayItems.isEmpty()) {
+            item {
+                Text(
+                    "平平淡淡的一天",
+                    color = SmartLedgerColors.fgSecondary,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                )
+            }
+        } else {
+            items(dayItems, key = { it.id }) { transaction ->
+                DayRow(transaction, categories)
             }
         }
     }

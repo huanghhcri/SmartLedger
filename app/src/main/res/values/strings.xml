@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">智能记账</string>
+    <string name="widget_description">今日支出和本月剩余预算</string>
     <string name="tab_home">首页</string>
     <string name="tab_record">记账</string>
     <string name="tab_statistics">统计</string>

@@ -303,6 +303,22 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                        DividerLine()
+                        var widgetEnabled by remember {
+                            mutableStateOf(com.smartledger.widget.LedgerWidgetProvider.isEnabled(context))
+                        }
+                        SwitchItem(
+                            label = "桌面小组件",
+                            description = "放到主屏幕，看今日支出和本月剩余。关掉后已经放上的小组件还在，只是不再显示数字",
+                            checked = widgetEnabled,
+                            onCheckedChange = { enabled ->
+                                widgetEnabled = enabled
+                                com.smartledger.widget.LedgerWidgetProvider.setEnabled(context, enabled)
+                                if (enabled) {
+                                    com.smartledger.widget.LedgerWidgetProvider.requestPin(context)
+                                }
+                            }
+                        )
                     }
                 }
             }

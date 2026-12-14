@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -183,19 +184,35 @@ class FloatBallService : Service() {
         hideCard()
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            setBackgroundColor(Color.WHITE)
-            elevation = dp(8).toFloat()
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = roundRect(Color.WHITE, 14)
+            elevation = dp(10).toFloat()
         }
-        val spend = TextView(this)
-        val budget = TextView(this)
+        val spend = TextView(this).apply {
+            text = "今日支出"
+            setTextColor(Color.parseColor("#D94848"))
+            textSize = 20f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val budget = TextView(this).apply {
+            text = "本月剩余预算"
+            setTextColor(Color.parseColor("#3A3B42"))
+            textSize = 14f
+            setPadding(0, dp(4), 0, 0)
+        }
         val button = TextView(this).apply {
             text = "记一笔"
             setTextColor(Color.WHITE)
-            textSize = 14f
-            setPadding(dp(16), dp(8), dp(16), dp(8))
-            setBackgroundColor(Color.parseColor("#6C63FF"))
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            background = roundRect(Color.parseColor("#6C63FF"), 22)
+            setPadding(dp(20), dp(9), dp(20), dp(9))
             setOnClickListener { openRecord() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
         }
         panel.addView(spend)
         panel.addView(budget)
@@ -240,8 +257,13 @@ class FloatBallService : Service() {
             text = "松手移除"
             setTextColor(Color.parseColor("#5E5F68"))
             textSize = 13f
+            gravity = Gravity.CENTER
             setPadding(dp(18), dp(10), dp(18), dp(10))
-            setBackgroundColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.argb(220, 255, 255, 255))
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), Color.parseColor("#C8C6D4"), dp(4).toFloat(), dp(3).toFloat())
+            }
         }
         val params = overlayParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT)
         params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
@@ -306,6 +328,13 @@ class FloatBallService : Service() {
         android.graphics.Rect(0, 0, metrics.widthPixels, metrics.heightPixels)
     }
 
+    private fun roundRect(color: Int, radiusDp: Int): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radiusDp).toFloat()
+        }
+    }
+
     private fun dp(value: Int): Int {
         return TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP,
@@ -322,7 +351,10 @@ class FloatBallService : Service() {
 
     private class BallView(context: Context) : View(context) {
         var onGesture: (Gesture) -> Unit = {}
-        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(200, 255, 255, 255) }
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(198, 255, 255, 255)
+            setShadowLayer(12f, 0f, 6f, Color.argb(70, 85, 85, 95))
+        }
         private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#E7E4F5")
             style = Paint.Style.STROKE
@@ -331,8 +363,12 @@ class FloatBallService : Service() {
         private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#6C63FF")
             style = Paint.Style.STROKE
-            strokeWidth = 4f
+            strokeWidth = 4.4f
             strokeCap = Paint.Cap.ROUND
+        }
+
+        init {
+            setLayerType(LAYER_TYPE_SOFTWARE, null)
         }
         private var downX = 0f
         private var downY = 0f
@@ -345,10 +381,17 @@ class FloatBallService : Service() {
 
         override fun onDraw(canvas: Canvas) {
             val r = width / 2f
-            canvas.drawCircle(r, r, r - 2f, fill)
-            canvas.drawCircle(r, r, r * 0.72f, ring)
-            canvas.drawLine(r, r * 0.45f, r, r * 1.55f, mark)
-            canvas.drawLine(r * 0.45f, r, r * 1.55f, r, mark)
+            canvas.drawCircle(r, r, r - 4f, fill)
+            val inset = 4f * resources.displayMetrics.density
+            canvas.drawCircle(r, r, r - inset, ring)
+            val arm = r * 0.42f
+            val tick = arm * 0.38f
+            canvas.drawLine(r, r - arm, r, r + arm, mark)
+            canvas.drawLine(r - arm, r, r + arm, r, mark)
+            canvas.drawLine(r - tick, r - arm, r + tick, r - arm, mark)
+            canvas.drawLine(r - tick, r + arm, r + tick, r + arm, mark)
+            canvas.drawLine(r - arm, r - tick, r - arm, r + tick, mark)
+            canvas.drawLine(r + arm, r - tick, r + arm, r + tick, mark)
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {

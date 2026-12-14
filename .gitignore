@@ -94,3 +94,6 @@ Thumbs.db
 
 # Project specific
 /smart-ledger-app.md
+
+# Local Cursor rules stay on this machine
+.cursor/

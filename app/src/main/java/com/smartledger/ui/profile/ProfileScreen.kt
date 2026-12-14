@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,7 +45,9 @@ fun ProfileScreen(
     var nickname by remember { mutableStateOf(prefs.getString("nickname", "记账用户") ?: "记账用户") }
     var showEditName by remember { mutableStateOf(false) }
 
-    var pendingCount by remember { mutableIntStateOf(0) }
+    var pendingCount by remember {
+        mutableIntStateOf(com.smartledger.service.PendingConfirmStore.list(context).size)
+    }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = object : androidx.lifecycle.DefaultLifecycleObserver {
@@ -76,7 +80,9 @@ fun ProfileScreen(
 
     Box(modifier = Modifier.fillMaxSize().background(SmartLedgerColors.bg)) {
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(modifier = Modifier.height(48.dp))
@@ -215,7 +221,7 @@ fun ProfileScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(24.dp))
 
             // ═══ 版本号（读安装包，勿写死）═══
             val appVersionLabel = remember {

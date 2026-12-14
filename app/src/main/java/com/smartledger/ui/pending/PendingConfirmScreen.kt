@@ -59,7 +59,7 @@ import com.smartledger.util.DateUtil
 fun PendingConfirmScreen(onBack: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var items by remember { mutableStateOf(emptyList<PendingConfirmStore.Pending>()) }
+    var items by remember { mutableStateOf(PendingConfirmStore.list(context)) }
     var busy by remember { mutableStateOf(false) }
     var confirmBulk by remember { mutableStateOf<String?>(null) }
     val lifecycleOwner = LocalLifecycleOwner.current

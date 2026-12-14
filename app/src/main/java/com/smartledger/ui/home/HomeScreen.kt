@@ -67,13 +67,16 @@ fun HomeScreen(
 
     val nickname = context.getSharedPreferences("smart_ledger", Context.MODE_PRIVATE)
         .getString("nickname", "记账用户") ?: "记账用户"
-    var pendingCount by remember { mutableIntStateOf(0) }
+    var pendingCount by remember {
+        mutableIntStateOf(com.smartledger.service.PendingConfirmStore.list(context).size)
+    }
     // 回到前台时刷新日期区间，并看还有没有待确认账单
     DisposableEffect(lifecycleOwner) {
         val observer = object : androidx.lifecycle.DefaultLifecycleObserver {
             override fun onResume(owner: androidx.lifecycle.LifecycleOwner) {
                 viewModel.refreshDateRange()
                 pendingCount = com.smartledger.service.PendingConfirmStore.list(context).size
+                com.smartledger.widget.LedgerWidgetProvider.refresh(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
