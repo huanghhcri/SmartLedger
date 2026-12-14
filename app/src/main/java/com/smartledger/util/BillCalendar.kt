@@ -41,6 +41,16 @@ object BillCalendar {
         return calendar.get(Calendar.DAY_OF_MONTH)
     }
 
+    /**
+     * 已到且没有支出的日期用 0 占位，和有金额的格子对齐。未到的日期留空。
+     * 有支出时返回格式化后的金额。
+     */
+    fun dayExpenseMark(selectable: Boolean, expense: Double, formatted: String): String {
+        if (!selectable) return ""
+        if (expense <= 0.0) return "0"
+        return formatted
+    }
+
     fun moneyByDay(items: List<Triple<Long, String, Double>>): Map<Int, DayMoney> {
         val totals = mutableMapOf<Int, DayMoney>()
         for ((time, type, amount) in items) {

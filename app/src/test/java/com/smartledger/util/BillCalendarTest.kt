@@ -36,6 +36,13 @@ class BillCalendarTest {
         assertTrue(BillCalendar.canSelect("2026-11", 31, "2026-12", 9))
     }
 
+    @Test
+    fun arrivedDayWithoutExpenseShowsZeroAndFutureDayStaysBlank() {
+        assertEquals("0", BillCalendar.dayExpenseMark(selectable = true, expense = 0.0, formatted = "16"))
+        assertEquals("", BillCalendar.dayExpenseMark(selectable = false, expense = 0.0, formatted = "16"))
+        assertEquals("16", BillCalendar.dayExpenseMark(selectable = true, expense = 16.0, formatted = "16"))
+    }
+
     private fun at(year: Int, month: Int, day: Int, hour: Int, minute: Int): Long {
         val calendar = Calendar.getInstance()
         calendar.set(year, month - 1, day, hour, minute, 0)

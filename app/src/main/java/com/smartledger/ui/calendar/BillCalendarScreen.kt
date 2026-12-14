@@ -233,9 +233,9 @@ private fun DayCell(
             modifier = Modifier.padding(top = 6.dp)
         )
         Text(
-            text = if (enabled && expense > 0.0) CurrencyUtil.format(expense) else "",
+            text = BillCalendar.dayExpenseMark(enabled, expense, CurrencyUtil.format(expense)),
             fontSize = 10.sp,
-            color = SmartLedgerColors.expense,
+            color = if (expense > 0.0) SmartLedgerColors.expense else SmartLedgerColors.fgSecondary,
             maxLines = 1
         )
     }

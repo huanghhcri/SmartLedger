@@ -415,13 +415,13 @@ fun MainApp() {
                                 indicatorColor = SmartLedgerColors.accentDim
                             ),
                             onClick = {
-                                if (currentRoute != screen.route) {
+                                if (currentRoute == screen.route) return@NavigationBarItem
+                                val returned = navController.popBackStack(screen.route, inclusive = false)
+                                if (!returned) {
                                     navController.navigate(screen.route) {
-                                        popUpTo(Screen.Home.route) {
-                                            saveState = true
-                                        }
+                                        popUpTo(Screen.Home.route) { saveState = false }
                                         launchSingleTop = true
-                                        restoreState = true
+                                        restoreState = false
                                     }
                                 }
                             }
