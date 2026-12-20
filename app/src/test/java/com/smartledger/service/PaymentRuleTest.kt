@@ -358,6 +358,26 @@ class PaymentRuleTest {
     }
 
     @Test
+    fun bankClockTimeIsNotTheShopAndMaoyanStillIs() {
+        val timed = NotificationParser.parse(
+            "工商银行",
+            "您尾号1234卡于17日11时21分消费人民币137.30元",
+            "com.icbc.android.client"
+        )
+        assertEquals(137.30, timed!!.amount, 0.001)
+        assertEquals("expense", timed.type)
+        assertNull(timed.merchant)
+
+        val named = NotificationParser.parse(
+            "工商银行",
+            "您尾号1234卡于17日11时21分消费人民币137.30元，支出(消费支付宝-猫眼电影)",
+            "com.icbc.android.client"
+        )
+        assertEquals(137.30, named!!.amount, 0.001)
+        assertEquals("猫眼电影", named.merchant)
+    }
+
+    @Test
     fun placeholderAfterMerchantWordIsNotAShop() {
         val parsed = NotificationParser.parse(
             "微信支付",
@@ -405,13 +425,108 @@ class PaymentRuleTest {
     }
 
     @Test
+    fun bankDebitThatRepaysCreditIsBookedAndRemindersStayDropped() {
+        val yuefu = NotificationParser.parse(
+            "中国工商银行",
+            "尾号7619卡12月19日19:10支出(还款抖音支付-抖音月付)26.78元",
+            "com.icbc"
+        )
+        assertEquals(26.78, yuefu!!.amount, 0.001)
+        assertEquals("expense", yuefu.type)
+        assertEquals("抖音月付", yuefu.merchant)
+        assertFalse(NotificationParser.isCreditProductPayment("尾号7619卡12月19日19:10支出(还款抖音支付-抖音月付)26.78元"))
+
+        val huabei = NotificationParser.parse(
+            "工商银行",
+            "尾号1234卡12月19日支出(还款支付宝-花呗)50.00元",
+            "com.icbc"
+        )
+        assertEquals(50.0, huabei!!.amount, 0.001)
+        assertEquals("花呗", huabei.merchant)
+
+        val baitiao = NotificationParser.parse(
+            "工商银行",
+            "尾号1234卡12月19日支出(还款京东支付-白条)80.00元",
+            "com.icbc"
+        )
+        assertEquals(80.0, baitiao!!.amount, 0.001)
+        assertEquals("白条", baitiao.merchant)
+
+        val jiebei = NotificationParser.parse(
+            "工商银行",
+            "尾号1234卡12月19日支出(还款支付宝-借呗)120.00元",
+            "com.icbc"
+        )
+        assertEquals(120.0, jiebei!!.amount, 0.001)
+        assertEquals("借呗", jiebei.merchant)
+
+        assertNull(
+            NotificationParser.parse(
+                "支付宝",
+                "你使用花呗支付了50元，1月9日将从银行卡自动扣款还款",
+                alipay
+            )
+        )
+        assertNull(
+            NotificationParser.parse(
+                "工商银行",
+                "您尾号1234信用卡还款成功，金额2000.00元",
+                "com.icbc"
+            )
+        )
+        val cardSpend = NotificationParser.parse(
+            "工商银行",
+            "您尾号1234卡支出(财付通-某店)50元",
+            "com.icbc"
+        )
+        assertEquals(50.0, cardSpend!!.amount, 0.001)
+        assertEquals("某店", cardSpend.merchant)
+
+        val icbcHuabei = NotificationParser.parse(
+            "工商银行",
+            "尾号7619卡12月7日支出(消费支付宝—花呗)50.00元",
+            "com.icbc"
+        )
+        assertEquals(50.0, icbcHuabei!!.amount, 0.001)
+        assertEquals("expense", icbcHuabei.type)
+        assertEquals("花呗", icbcHuabei.merchant)
+
+        val walletHuabei = NotificationParser.parse(
+            "支付宝",
+            "花呗还款成功，还款金额50.00元",
+            alipay
+        )
+        assertEquals(50.0, walletHuabei!!.amount, 0.001)
+
+        val baitiaoOk = NotificationParser.parse(
+            "京东",
+            "白条还款成功，还款金额80.00元",
+            jd
+        )
+        assertEquals(80.0, baitiaoOk!!.amount, 0.001)
+
+        val fenfuOk = NotificationParser.parse(
+            "微信支付",
+            "分付还款成功，还款金额30.00元",
+            wechat
+        )
+        assertEquals(30.0, fenfuOk!!.amount, 0.001)
+
+        assertNull(NotificationParser.parse("微信支付", "已使用微信分付支付26.00元", wechat))
+        assertNull(NotificationParser.parse("支付宝", "花呗还款提醒，本期应还50.00元", alipay))
+        assertTrue(NotificationParser.isCreditProductPayment("你使用花呗支付了50元"))
+    }
+
+    @Test
     fun onlyRealCreditSpendsAreRemembered() {
         assertTrue(NotificationParser.shouldRememberSkippedCredit("你使用花呗支付了50元"))
         assertFalse(NotificationParser.shouldRememberSkippedCredit("【花呗】您本期还款50元成功"))
         assertFalse(NotificationParser.shouldRememberSkippedCredit("【白条】白条免息分期，每期仅需333元"))
         assertFalse(NotificationParser.shouldRememberSkippedCredit("【花呗】额度提升至5,000元"))
-        assertTrue(NotificationParser.isCreditProductPayment("【花呗】您本期还款50元成功"))
-        assertNull(NotificationParser.parse("支付宝", "【花呗】您本期还款50元成功", alipay))
+        assertFalse(NotificationParser.isCreditProductPayment("【花呗】您本期还款50元成功"))
+        val repaid = NotificationParser.parse("支付宝", "【花呗】您本期还款50元成功", alipay)
+        assertEquals(50.0, repaid!!.amount, 0.001)
+        assertEquals("expense", repaid.type)
     }
 
     @Test
@@ -504,5 +619,233 @@ class PaymentRuleTest {
         assertEquals(35.0, parsed!!.amount, 0.001)
         assertEquals(ParseConfidence.UNCERTAIN, parsed.confidence)
         assertTrue(parsed.amountUnclear)
+    }
+
+    @Test
+    fun creditRepaymentTailsCardsAndFenfuGuards() {
+        val huabeiTail = NotificationParser.parse(
+            "支付宝",
+            "花呗还款成功，还款金额50.00元，本期账单已结清",
+            alipay
+        )
+        assertEquals(50.0, huabeiTail!!.amount, 0.001)
+        assertEquals("expense", huabeiTail.type)
+        assertEquals(ParseConfidence.HIGH, huabeiTail.confidence)
+
+        val yinghuanTail = NotificationParser.parse(
+            "支付宝",
+            "花呗还款成功，还款金额50.00元，剩余应还0.00元",
+            alipay
+        )
+        assertEquals(50.0, yinghuanTail!!.amount, 0.001)
+        assertEquals(ParseConfidence.HIGH, yinghuanTail.confidence)
+
+        val baitiaoTail = NotificationParser.parse(
+            "京东",
+            "白条还款成功，还款金额80.00元，本期账单已结清",
+            jd
+        )
+        assertEquals(80.0, baitiaoTail!!.amount, 0.001)
+
+        assertNull(NotificationParser.parse("工商银行", "支出(还款-信用卡)2000.00元", "com.icbc"))
+        assertNull(NotificationParser.parse("工商银行", "支出(还款招商银行-信用卡)2000.00元", "com.icbc"))
+        assertNull(
+            NotificationParser.parse(
+                "工商银行",
+                "您尾号7619卡12月19日19:10支出(信用卡还款)2000.00元",
+                "com.icbc"
+            )
+        )
+        assertNull(
+            NotificationParser.parse(
+                "工商银行",
+                "您尾号7619储蓄卡转出2,000.00元至尾号1234信用卡",
+                "com.icbc"
+            )
+        )
+        assertNull(
+            NotificationParser.parse(
+                "工商银行",
+                "您尾号1234信用卡还款成功，金额2000.00元",
+                "com.icbc"
+            )
+        )
+
+        val cardPaysHuabei = NotificationParser.parse(
+            "工商银行",
+            "尾号1234信用卡支出(还款支付宝-花呗)50元",
+            "com.icbc"
+        )
+        assertEquals(50.0, cardPaysHuabei!!.amount, 0.001)
+        assertEquals("expense", cardPaysHuabei.type)
+
+        val partial = NotificationParser.parse(
+            "微信支付",
+            "部分付款成功，已支付¥50.00元",
+            wechat
+        )
+        assertEquals(50.0, partial!!.amount, 0.001)
+        assertEquals("expense", partial.type)
+        assertFalse(NotificationParser.isCreditProductPayment("部分付款成功，已支付¥50.00元"))
+
+        assertNull(NotificationParser.parse("微信支付", "已使用微信分付支付26.00元", wechat))
+        assertTrue(NotificationParser.isCreditProductPayment("已使用微信分付支付26.00元"))
+
+        val unsure = NotificationParser.parse("支付宝", "花呗还款50.00元", alipay)
+        assertEquals(50.0, unsure!!.amount, 0.001)
+        assertEquals(ParseConfidence.UNCERTAIN, unsure.confidence)
+        assertEquals(NotificationParser.CREDIT_REPAY_CONFIRM_REASON, unsure.uncertainReason)
+
+        val unsureFlip = NotificationParser.parse("支付宝", "还款花呗50.00元", alipay)
+        assertEquals(50.0, unsureFlip!!.amount, 0.001)
+        assertEquals(ParseConfidence.UNCERTAIN, unsureFlip.confidence)
+
+        assertNull(NotificationParser.parse("支付宝", "花呗还款提醒，本期应还50.00元", alipay))
+        assertNull(NotificationParser.parse("支付宝", "你使用花呗支付了50元", alipay))
+
+        val shop = NotificationParser.parse(
+            "工商银行",
+            "支出(消费网银在线-白条优品)50.00元",
+            "com.icbc"
+        )
+        assertEquals(50.0, shop!!.amount, 0.001)
+        assertEquals("白条优品", shop.merchant)
+
+        val ant = NotificationParser.parse(
+            "工商银行",
+            "快捷支付支出(消费支付宝-重庆市蚂蚁小微小额贷款有限公司)50.00元",
+            "com.icbc"
+        )
+        assertEquals(50.0, ant!!.amount, 0.001)
+        assertEquals("重庆市蚂蚁小微小额贷款有限公司", ant.merchant)
+
+        val cardSpend = NotificationParser.parse(
+            "招商银行",
+            "您尾号1234信用卡于12月7日消费人民币100.00元，本期待还1,200.00元",
+            "com.cmb.pb"
+        )
+        assertEquals(100.0, cardSpend!!.amount, 0.001)
+    }
+
+    @Test
+    fun cardSpendTailsAndSplitPayAreNotDropped() {
+        val discountTail = NotificationParser.parse(
+            "招商银行",
+            "您尾号1234信用卡消费100.00元，本月信用卡还款立减5元",
+            "com.cmb.pb"
+        )
+        assertEquals(100.0, discountTail!!.amount, 0.001)
+        assertEquals("expense", discountTail.type)
+
+        val successTail = NotificationParser.parse(
+            "招商银行",
+            "您尾号1234信用卡消费100.00元，本期还款成功",
+            "com.cmb.pb"
+        )
+        assertEquals(100.0, successTail!!.amount, 0.001)
+        assertEquals("expense", successTail.type)
+
+        val huabeiFromCard = NotificationParser.parse(
+            "支付宝",
+            "花呗还款成功，还款金额50.00元（自动扣款尾号1234信用卡）",
+            alipay
+        )
+        assertEquals(50.0, huabeiFromCard!!.amount, 0.001)
+        assertEquals(ParseConfidence.HIGH, huabeiFromCard.confidence)
+
+        val split = NotificationParser.parse(
+            "微信支付",
+            "拆分付款成功，已支付¥50.00元",
+            wechat
+        )
+        assertEquals(50.0, split!!.amount, 0.001)
+        assertFalse(NotificationParser.isCreditProductPayment("拆分付款成功，已支付¥50.00元"))
+
+        val evenSplit = NotificationParser.parse(
+            "微信支付",
+            "按分付款成功，已支付¥50.00元",
+            wechat
+        )
+        assertEquals(50.0, evenSplit!!.amount, 0.001)
+
+        assertNull(NotificationParser.parse("微信支付", "分付消费26.00元", wechat))
+        assertTrue(NotificationParser.isCreditProductPayment("分付消费26.00元"))
+        assertNull(NotificationParser.parse("微信支付", "已使用微信分付支付26.00元", wechat))
+
+        val unsure = NotificationParser.parse("支付宝", "花呗还款50.00元", alipay)
+        assertEquals(ParseConfidence.UNCERTAIN, unsure!!.confidence)
+        assertEquals(NotificationParser.CREDIT_REPAY_CONFIRM_REASON, unsure.uncertainReason)
+        assertTrue(NotificationParser.mustConfirmParsed(unsure.amountUnclear, unsure.uncertainReason))
+        assertTrue(NotificationParser.mustConfirmParsed(true, null))
+        assertFalse(NotificationParser.mustConfirmParsed(false, "请确认这笔收支"))
+
+        assertNull(
+            NotificationParser.parse(
+                "支付宝",
+                "花呗还款50.00元，剩余应还30.00元",
+                alipay
+            )
+        )
+
+        val twoDebits = NotificationParser.parse(
+            "工商银行",
+            "尾号1234卡支出(消费网银在线-平台商户)44.20元，支出(还款支付宝-花呗)50.00元",
+            "com.icbc"
+        )
+        assertEquals(50.0, twoDebits!!.amount, 0.001)
+        assertEquals(ParseConfidence.UNCERTAIN, twoDebits.confidence)
+
+        val period3 = NotificationParser.parse(
+            "支付宝",
+            "花呗还款成功（第3期）50.00元",
+            alipay
+        )
+        assertEquals(50.0, period3!!.amount, 0.001)
+        assertEquals("expense", period3.type)
+        assertEquals(ParseConfidence.HIGH, period3.confidence)
+        assertFalse(period3.amountUnclear)
+
+        val period2 = NotificationParser.parse(
+            "支付宝",
+            "花呗还款成功(第2期)50.00元",
+            alipay
+        )
+        assertEquals(50.0, period2!!.amount, 0.001)
+        assertEquals(ParseConfidence.HIGH, period2.confidence)
+        assertFalse(period2.amountUnclear)
+
+        val yuefu = NotificationParser.parse(
+            "中国工商银行",
+            "尾号7619卡12月19日19:10支出(还款抖音支付-抖音月付)26.78元",
+            "com.icbc"
+        )
+        assertEquals(26.78, yuefu!!.amount, 0.001)
+
+        val plainSuccess = NotificationParser.parse(
+            "支付宝",
+            "花呗还款成功，还款金额50.00元",
+            alipay
+        )
+        assertEquals(50.0, plainSuccess!!.amount, 0.001)
+        assertEquals(ParseConfidence.HIGH, plainSuccess.confidence)
+
+        assertNull(NotificationParser.parse("工商银行", "支出(还款-信用卡)2000.00元", "com.icbc"))
+        assertNull(NotificationParser.parse("工商银行", "支出(信用卡还款)2000.00元", "com.icbc"))
+        assertNull(
+            NotificationParser.parse(
+                "工商银行",
+                "您尾号7619储蓄卡转出2,000.00元至尾号1234信用卡",
+                "com.icbc"
+            )
+        )
+        assertNull(
+            NotificationParser.parse(
+                "工商银行",
+                "您尾号1234信用卡还款成功，金额2000.00元",
+                "com.icbc"
+            )
+        )
+        assertNull(NotificationParser.parse("支付宝", "你使用花呗支付了50元", alipay))
+        assertNull(NotificationParser.parse("支付宝", "花呗还款提醒，本期应还50.00元", alipay))
     }
 }

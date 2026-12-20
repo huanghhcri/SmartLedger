@@ -11,9 +11,17 @@ class SmsGateTest {
 
     @Test
     fun marketingArrivalIsRejected() {
-        assertFalse(sms.shouldAcceptBankSms("【中国银行】您申请的贷款30000元已到账"))
-        assertFalse(sms.shouldAcceptBankSms("【工商银行】尊享礼遇：您的专属额度已到账，最高可借200000元"))
-        assertFalse(sms.shouldAcceptBankSms("【招商银行】您的信用卡积分5000分已到账，可兑换礼品价值500元"))
+        val loan = "【中国银行】您申请的贷款30000元已到账"
+        assertFalse(sms.shouldAcceptBankSms(loan))
+        assertEquals(null, sms.extractLedgerAmount(loan))
+
+        val promo = "【工商银行】尊享礼遇：您的专属额度已到账，最高可借200000元"
+        assertFalse(sms.shouldAcceptBankSms(promo))
+        assertEquals(null, sms.extractLedgerAmount(promo))
+
+        val points = "【招商银行】您的信用卡积分5000分已到账，可兑换礼品价值500元"
+        assertFalse(sms.shouldAcceptBankSms(points))
+        assertEquals(null, sms.extractLedgerAmount(points))
     }
 
     @Test
@@ -26,24 +34,56 @@ class SmsGateTest {
     }
 
     @Test
+    fun bankSmsThatRepaysYuefuIsAcceptedAndAmountIsTheDebit() {
+        val body = "【工商银行】尾号7619卡12月19日19:10支出(还款抖音支付-抖音月付)26.78元"
+        assertTrue(sms.shouldAcceptBankSms(body))
+        assertEquals(26.78, sms.extractLedgerAmount(body)!!, 0.001)
+
+        val huabei = "【工商银行】尾号1234卡12月19日支出(还款支付宝-花呗)50.00元"
+        assertTrue(sms.shouldAcceptBankSms(huabei))
+        assertEquals(50.0, sms.extractLedgerAmount(huabei)!!, 0.001)
+
+        val icbcHuabei = "【工商银行】尾号7619卡12月7日支出(消费支付宝—花呗)50.00元"
+        assertTrue(sms.shouldAcceptBankSms(icbcHuabei))
+        assertEquals(50.0, sms.extractLedgerAmount(icbcHuabei)!!, 0.001)
+    }
+
+    @Test
     fun creditCardRepaymentIsNotAnExpense() {
-        assertFalse(
-            sms.shouldAcceptBankSms("【工商银行】您尾号1234信用卡还款成功，金额2000.00元")
-        )
+        val success = "【工商银行】您尾号1234信用卡还款成功，金额2000.00元"
+        assertFalse(sms.shouldAcceptBankSms(success))
+        assertEquals(null, sms.extractLedgerAmount(success))
+
+        val paren = "【工商银行】尾号7619卡支出(还款-信用卡)2000.00元"
+        assertFalse(sms.shouldAcceptBankSms(paren))
+        assertEquals(null, sms.extractLedgerAmount(paren))
+
+        val summary = "【工商银行】您尾号7619卡12月19日19:10支出(信用卡还款)2000.00元"
+        assertFalse(sms.shouldAcceptBankSms(summary))
+        assertEquals(null, sms.extractLedgerAmount(summary))
+
+        val transfer = "【工商银行】您尾号7619储蓄卡转出2,000.00元至尾号1234信用卡"
+        assertFalse(sms.shouldAcceptBankSms(transfer))
+        assertEquals(null, sms.extractLedgerAmount(transfer))
+
+        val cardPaysHuabei = "【工商银行】尾号1234信用卡支出(还款支付宝-花呗)50.00元"
+        assertTrue(sms.shouldAcceptBankSms(cardPaysHuabei))
+        assertEquals(50.0, sms.extractLedgerAmount(cardPaysHuabei)!!, 0.001)
+
+        val spendTail = "【招商银行】您尾号1234信用卡消费100.00元，本月信用卡还款立减5元"
+        assertTrue(sms.shouldAcceptBankSms(spendTail))
+        assertEquals(100.0, sms.extractLedgerAmount(spendTail)!!, 0.001)
     }
 
     @Test
     fun statementAndTailMarketingAreRejected() {
-        assertFalse(
-            sms.shouldAcceptBankSms(
-                "【招商银行】您尾号1234信用卡账单已出，本期消费2341.50元，应还2341.50元，还款日12月20日"
-            )
-        )
-        assertFalse(
-            sms.shouldAcceptBankSms(
-                "【工商银行】您尾号1234卡消费积分已达5000分，本月消费满3000元可参与抽奖活动"
-            )
-        )
+        val statement = "【招商银行】您尾号1234信用卡账单已出，本期消费2341.50元，应还2341.50元，还款日12月20日"
+        assertFalse(sms.shouldAcceptBankSms(statement))
+        assertEquals(null, sms.extractLedgerAmount(statement))
+
+        val points = "【工商银行】您尾号1234卡消费积分已达5000分，本月消费满3000元可参与抽奖活动"
+        assertFalse(sms.shouldAcceptBankSms(points))
+        assertEquals(null, sms.extractLedgerAmount(points))
     }
 
     @Test

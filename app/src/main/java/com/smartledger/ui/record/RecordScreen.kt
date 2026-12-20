@@ -3,9 +3,8 @@ package com.smartledger.ui.record
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -124,28 +123,37 @@ fun RecordScreen(
                 colors = fieldColors()
             )
 
-            PaymentChannelPicker(
-                selected = paymentMethod,
-                onSelected = { paymentMethod = it },
-                showLabel = false,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            )
-
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .verticalScroll(rememberScrollState())
             ) {
-                items(categories) { category ->
-                    CategoryItem(
-                        category = category,
-                        selected = selectedCategory?.id == category.id,
-                        onClick = { selectedCategory = category }
-                    )
+                PaymentChannelPicker(
+                    selected = paymentMethod,
+                    onSelected = { paymentMethod = it },
+                    showLabel = false,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+                categories.chunked(4).forEach { row ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        row.forEach { category ->
+                            CategoryItem(
+                                category = category,
+                                selected = selectedCategory?.id == category.id,
+                                onClick = { selectedCategory = category },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        repeat(4 - row.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
                 }
             }
 
@@ -226,14 +234,19 @@ private fun TypeTab(text: String, selected: Boolean, onClick: () -> Unit) {
 // ═══════════════════════════════════════════════════════
 
 @Composable
-private fun CategoryItem(category: Category, selected: Boolean, onClick: () -> Unit) {
+private fun CategoryItem(
+    category: Category,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val icon = getCategoryIcon(category.name)
     val iconColor = if (selected) SmartLedgerColors.accent else SmartLedgerColors.fgSecondary
     val bgColor = if (selected) SmartLedgerColors.accentDim else Color.Transparent
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .background(bgColor)
@@ -270,6 +283,7 @@ private fun getCategoryIcon(name: String): ImageVector {
         "教育" -> Icons.Outlined.MenuBook
         "通讯" -> Icons.Outlined.Phone
         "日用" -> Icons.Outlined.ShoppingCart
+        "信贷还款" -> Icons.Outlined.CreditCard
         "工资" -> Icons.Outlined.AttachMoney
         "理财" -> Icons.Outlined.TrendingUp
         "红包" -> Icons.Outlined.CardGiftcard

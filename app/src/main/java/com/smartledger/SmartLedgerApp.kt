@@ -5,6 +5,7 @@ import com.smartledger.service.FloatBallService
 import com.smartledger.data.db.AppDatabase
 import com.smartledger.data.repository.BudgetRepository
 import com.smartledger.data.repository.CategoryRepository
+import com.smartledger.data.repository.ProjectRepository
 import com.smartledger.data.repository.TransactionRepository
 import com.smartledger.service.ListenerStatus
 import com.smartledger.service.SmartCategorizer
@@ -18,6 +19,9 @@ class SmartLedgerApp : Application() {
     val transactionRepository by lazy { TransactionRepository(database.transactionDao()) }
     val categoryRepository by lazy { CategoryRepository(database.categoryDao()) }
     val budgetRepository by lazy { BudgetRepository(database.budgetDao()) }
+    val projectRepository by lazy {
+        ProjectRepository(database, database.projectDao(), database.transactionDao(), database.categoryDao())
+    }
 
     override fun onCreate() {
         super.onCreate()

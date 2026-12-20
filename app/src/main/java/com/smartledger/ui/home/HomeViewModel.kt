@@ -151,20 +151,29 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun updateTransactionCategory(transaction: Transaction, categoryId: Long?) {
         viewModelScope.launch {
             repo.update(transaction.copy(categoryId = categoryId))
-            if (categoryId != null && !transaction.merchant.isNullOrBlank()) {
-                SmartCategorizer.saveMerchantCategory(
-                    getApplication(),
-                    transaction.merchant!!,
-                    categoryId
-                )
-            }
+            rememberCategory(transaction.merchant, categoryId)
         }
     }
 
     fun updateTransaction(transaction: Transaction) {
         viewModelScope.launch {
+            val previous = repo.getById(transaction.id)
             repo.update(transaction)
+            if (previous?.categoryId != transaction.categoryId) {
+                rememberCategory(transaction.merchant, transaction.categoryId)
+            }
         }
+    }
+
+    private fun rememberCategory(merchant: String?, categoryId: Long?) {
+        if (categoryId == null) return
+        val categoryName = categories.value.find { it.id == categoryId }?.name ?: return
+        SmartCategorizer.saveMerchantCategory(
+            getApplication(),
+            merchant.orEmpty(),
+            categoryId,
+            categoryName
+        )
     }
 
     fun deleteTransaction(transaction: Transaction) {

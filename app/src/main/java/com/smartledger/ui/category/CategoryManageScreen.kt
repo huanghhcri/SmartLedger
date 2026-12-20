@@ -346,6 +346,7 @@ private fun getCategoryIcon(name: String): ImageVector {
         "教育" -> Icons.Outlined.MenuBook
         "通讯" -> Icons.Outlined.Phone
         "日用" -> Icons.Outlined.ShoppingCart
+        "信贷还款" -> Icons.Outlined.CreditCard
         "工资" -> Icons.Outlined.AttachMoney
         "理财" -> Icons.Outlined.TrendingUp
         "红包" -> Icons.Outlined.CardGiftcard

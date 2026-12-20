@@ -203,6 +203,13 @@ class PaymentNotificationListener : NotificationListenerService() {
         Log.d(TAG, "Content: $content")
         Log.d(TAG, "Combined text: $text")
 
+        // 信用卡消费已经记过，储蓄卡再还信用卡不能再记一笔
+        if (NotificationParser.isCreditCardRepayment(text)) {
+            noticeKeys.forEach { ProcessedNoticeStore.mark(applicationContext, it) }
+            Log.d(TAG, "Credit card repayment, skip: $text")
+            return
+        }
+
         // 白条 / 花呗 / 抖音月付等信贷支付：不记账，并记住金额以便忽略对应退款
         if (NotificationParser.isCreditProductPayment(text)) {
             if (NotificationParser.shouldRememberSkippedCredit(text)) {
@@ -479,7 +486,7 @@ class PaymentNotificationListener : NotificationListenerService() {
         val prefs = getSharedPreferences("smart_ledger", MODE_PRIVATE)
         if (prefs.getBoolean("confirm_all_auto", false)) return true
         // 截断金额不能按残缺数字静默入账，即使用户关掉了「模糊账单需确认」
-        if (parsed.amountUnclear) return true
+        if (NotificationParser.mustConfirmParsed(parsed.amountUnclear, parsed.uncertainReason)) return true
         if (!prefs.getBoolean("confirm_uncertain", true)) return false
         return parsed.confidence == ParseConfidence.UNCERTAIN
     }

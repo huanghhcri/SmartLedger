@@ -102,10 +102,15 @@ class SmsReceiver : BroadcastReceiver() {
      * 不能再全文搜索第一个「数字+元」，否则商户名里的「9.9元专区」会盖过真正的 30 元。
      */
     internal fun extractLedgerAmount(body: String): Double? {
-        val text = body.replace('，', ',')
+        val text = NotificationParser.normalizeNotificationText(body)
         if (!isBankSms(text)) return null
+        if (NotificationParser.isCreditCardRepayment(text)) return null
         if (NotificationParser.isCreditProductPayment(text)) return null
-        if (SMS_BILL_OR_PROMO.any { text.contains(it) }) return null
+        if (SMS_BILL_OR_PROMO.any { text.contains(it) } &&
+            !NotificationParser.isCompletedCreditRepayment(text)
+        ) {
+            return null
+        }
         if (isScheduledDebitReminder(text)) return null
         if (isCouponComeOn(text)) return null
         val masked = maskSmsBalance(text)

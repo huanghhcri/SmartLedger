@@ -37,6 +37,11 @@ import com.smartledger.util.DateUtil
 import com.smartledger.util.PaymentMethods
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -941,14 +946,27 @@ private fun EditTransactionDialog(
         categories.filter { it.type == transaction.type }
     }
 
-    AlertDialog(
+    val bodyHeight = (LocalConfiguration.current.screenHeightDp * 0.62f).dp
+    Dialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(20.dp),
-        containerColor = SmartLedgerColors.surface,
-        titleContentColor = SmartLedgerColors.fg,
-        title = { Text("编辑账单", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .padding(horizontal = 24.dp)
+                .fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = SmartLedgerColors.surface,
+        ) {
+            Column(Modifier.padding(20.dp)) {
+                Text("编辑账单", color = SmartLedgerColors.fg, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Spacer(Modifier.height(12.dp))
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = bodyHeight)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                 // 金额
                 OutlinedTextField(
                     value = amountText,
@@ -1012,30 +1030,38 @@ private fun EditTransactionDialog(
                         )
                     }
                 }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val amount = amountText.toDoubleOrNull()
-                    if (amount != null && amount > 0) {
-                        onSave(
-                            transaction.copy(
-                                amount = amount,
-                                merchant = merchant.ifBlank { null },
-                                note = note.ifBlank { null },
-                                paymentMethod = paymentMethod.trim().ifBlank { "其他" },
-                                categoryId = selectedCategoryId
-                            )
-                        )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("取消", color = SmartLedgerColors.fgSecondary, fontWeight = FontWeight.SemiBold)
                     }
-                },
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = SmartLedgerColors.accent)
-            ) { Text("保存", fontWeight = FontWeight.SemiBold) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消", color = SmartLedgerColors.fgSecondary) }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            val amount = amountText.toDoubleOrNull()
+                            if (amount != null && amount > 0) {
+                                onSave(
+                                    transaction.copy(
+                                        amount = amount,
+                                        merchant = merchant.ifBlank { null },
+                                        note = note.ifBlank { null },
+                                        paymentMethod = paymentMethod.trim().ifBlank { "其他" },
+                                        categoryId = selectedCategoryId
+                                    )
+                                )
+                            }
+                        },
+                        shape = RoundedCornerShape(22.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = SmartLedgerColors.accent)
+                    ) { Text("保存", fontWeight = FontWeight.SemiBold) }
+                }
+            }
         }
-    )
+    }
 }

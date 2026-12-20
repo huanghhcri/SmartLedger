@@ -156,6 +156,43 @@ class DedupHelperTest {
     }
 
     @Test
+    fun huabeiRepaymentNoticeAndBankDebitAreOnePayment() {
+        val cents = CurrencyUtil.toCents(50.0)
+        val walletKey = DedupHelper.appendNoticeKeys(
+            null,
+            DedupHelper.withChannelHint(listOf("hb1"), "支付宝", DedupHelper.ORIGIN_WALLET),
+        )
+        val stored = DedupHelper.appendNoticeKeys(
+            walletKey,
+            DedupHelper.withChannelHint(listOf("hb2"), "支付宝", DedupHelper.ORIGIN_BANK),
+        )
+        assertTrue(DedupHelper.hasBothSides(stored))
+        val wallet = pay(
+            cents, "支付宝", "花呗", base,
+            hint = "支付宝",
+            origin = DedupHelper.ORIGIN_WALLET,
+        )
+        val bank = pay(
+            cents, "工商银行", "花呗", base + 40_000,
+            hint = DedupHelper.channelHintFromStoredKey(stored),
+            origin = DedupHelper.ORIGIN_BANK,
+        )
+        assertTrue(DedupHelper.paymentsAreDuplicate(wallet, bank))
+        val next = pay(
+            cents, "支付宝", "花呗", base + 200_000,
+            hint = "支付宝",
+            origin = DedupHelper.ORIGIN_WALLET,
+        )
+        val paired = pay(
+            cents, "工商银行", "花呗", base,
+            hint = DedupHelper.channelHintFromStoredKey(stored),
+            origin = DedupHelper.originFromStoredKey(stored),
+            paired = DedupHelper.hasBothSides(stored),
+        )
+        assertFalse(DedupHelper.paymentsAreDuplicate(paired, next))
+    }
+
+    @Test
     fun walletPlusSmsKeyStillBlocksTheNextWechatCharge() {
         val cents = CurrencyUtil.toCents(9.90)
         val walletKey = DedupHelper.appendNoticeKeys(

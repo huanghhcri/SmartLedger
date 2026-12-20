@@ -360,7 +360,7 @@ object BillImport {
     private fun isCredit(text: String): Boolean {
         if (text.contains("京东金条") || text.contains("金条支付") || text.contains("使用金条")) return true
         return text.contains("花呗") || text.contains("白条") || text.contains("信用购") ||
-            text.contains("借呗") || text.contains("分付") || text.contains("抖音月付") ||
+            text.contains("借呗") || Regex("(?<!部)分付").containsMatchIn(text) || text.contains("抖音月付") ||
             text.contains("先用后付") || text.contains("有钱花") || text.contains("分期乐") ||
             text.contains("任性付")
     }

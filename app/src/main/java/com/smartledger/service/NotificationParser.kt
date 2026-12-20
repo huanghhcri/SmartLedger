@@ -102,6 +102,14 @@ object NotificationParser {
     // ═══════════════════════════════════════════════════════
     // 支付宝
     // ═══════════════════════════════════════════════════════
+    private val repaymentAmountPatterns = listOf(
+        Regex("还款金额\\s*[¥￥]?\\s*$AMOUNT"),
+        Regex("还款\\s*[¥￥]?\\s*$AMOUNT\\s*元"),
+        // 只跨过非数字，且金额后必须有「元」。否则「第3期」里的 3 会被当成金额。
+        Regex("还款[^0-9]{0,16}$AMOUNT\\s*元"),
+        Regex("金额\\s*[¥￥]?\\s*$AMOUNT\\s*元")
+    )
+
     private val alipayExpensePatterns = listOf(
         Regex("有一笔${AMOUNT}元"),                 // 你在友宝有一笔5.29元的免密/自动扣款支付
         Regex("支付了\\s*${AMOUNT}\\s*元"),         // 小荷包：支付了43.00元
@@ -317,7 +325,9 @@ object NotificationParser {
         ) {
             return true
         }
-        return Regex("[¥￥]\\s*[\\d,]+").containsMatchIn(name)
+        if (Regex("[¥￥]\\s*[\\d,]+").containsMatchIn(name)) return true
+        // 银行常把扣款时刻写在「于…消费」里，这不是商户。
+        return Regex("^(?:\\d{1,2}月)?\\d{1,2}日(?:\\d{1,2}时\\d{1,2}分|\\d{1,2}:\\d{2})$").matches(name)
     }
 
     private val merchantPatterns = listOf(
@@ -328,8 +338,8 @@ object NotificationParser {
         Regex("在(.+?)消费"),
         Regex("于(.+?)消费"),
         // 工行：支出(消费抖音支付-商户名) / 支出(消费网银在线-商户)
-        Regex("支出\\((?:消费)?(?:抖音支付-|网银在线-|财付通-|支付宝-|微信支付-|云闪付-)?(.+?)\\)"),
-        Regex("收入\\((?:退款)?(?:抖音支付-|网银在线-|财付通-|支付宝-|微信支付-|云闪付-)?(.+?)\\)"),
+        Regex("支出\\((?:消费|还款)?(?:抖音支付-|网银在线-|财付通-|支付宝-|微信支付-|云闪付-|京东支付-)?(.+?)\\)"),
+        Regex("收入\\((?:退款)?(?:抖音支付-|网银在线-|财付通-|支付宝-|微信支付-|云闪付-|京东支付-)?(.+?)\\)"),
         Regex("消费\\((?:抖音支付-|网银在线-)?(.+?)\\)"),
         Regex("退款至(.+?)(?:\\s|$)"),
         Regex("来自(.+?)(?:\\s|$)"),
@@ -339,15 +349,26 @@ object NotificationParser {
 
     private val creditProductKeywords = listOf(
         "白条", "花呗", "借呗", "信用购", "有钱花", "分期乐", "任性付",
-        "抖音月付", "先用后付"
+        "抖音月付", "先用后付", "微信分付"
     )
 
     /** 写明用了哪种信贷。必须先于「正文里出现银行卡」，否则还款提示会把花呗消费救活。 */
     private val explicitCreditPhrases = listOf(
         "花呗支付", "使用花呗", "白条支付", "使用白条",
         "借呗", "金条支付", "使用金条", "京东金条", "信用购",
-        "抖音月付", "先用后付"
+        "抖音月付", "先用后付", "微信分付", "分付支付", "使用分付"
     )
+
+    /** 「部分付款」「拆分付款」里也有「分付」二字，不能按裸词判断。 */
+    private val fenfuMention = Regex("(?<![部拆按均打整])分付")
+
+    const val CREDIT_REPAY_CONFIRM_REASON = "请确认这笔信贷还款是否已经扣款"
+
+    /** 截断金额，或看不出是否已扣款的信贷还款，即使用户关掉模糊确认也要再问一次。 */
+    fun mustConfirmParsed(amountUnclear: Boolean, reason: String?): Boolean {
+        if (amountUnclear) return true
+        return reason == CREDIT_REPAY_CONFIRM_REASON
+    }
 
     /** 电商 / 营销类 App：易把「省钱金额」等误当成支付 */
     private fun isShoppingApp(packageName: String): Boolean {
@@ -373,6 +394,7 @@ object NotificationParser {
      * 注意：不能仅因出现「微信支付」+「元」就放行（企业号「每天5元干饭」会误伤）。
      */
     fun hasStrongPaymentSignal(text: String): Boolean {
+        if (isUncertainCreditRepayment(text)) return true
         if (text.contains("使用【") && text.contains("支付")) return true
         if (text.contains("成功支付") || text.contains("支付成功")) return true
         if (text.contains("付款成功") || text.contains("成功付款")) return true
@@ -400,6 +422,7 @@ object NotificationParser {
         ) {
             return true
         }
+        if (isCompletedCreditRepayment(text)) return true
         if (text.contains("支付宝") && (
                 text.contains("付款") || text.contains("成功付款") ||
                     text.contains("的支出") || text.contains("的收入") ||
@@ -444,6 +467,8 @@ object NotificationParser {
      * 例：京东省钱金额；微信企业号「每天5元干饭」「5元请你吃外卖」
      */
     fun isPromotionalOrNonPayment(text: String): Boolean {
+        // 已经还上、或需要确认是否还上的信贷，后面即使写着账单也不按账单丢掉
+        if (isCompletedCreditRepayment(text) || isUncertainCreditRepayment(text)) return false
         // 待领取、本期账单优先于强信号，否则「一笔X元的收入/支出」会把它们短路成入账
         if (isUncollectedOrBill(text)) return true
         // 银行真实动账优先放行
@@ -488,6 +513,7 @@ object NotificationParser {
      * 还没到账的领取提醒，或本期账单。真实动账括号（支出(/消费(）不走这里。
      */
     private fun isUncollectedOrBill(text: String): Boolean {
+        if (isCompletedCreditRepayment(text) || isUncertainCreditRepayment(text)) return false
         if (text.contains("支出(") || text.contains("消费(") || text.contains("收入(")) return false
         if (text.contains("待领取") || text.contains("待提现") || text.contains("本期账单")) return true
         // 「消费人民币100元，本期待还」是已经发生的消费，不是待还提醒
@@ -626,6 +652,9 @@ object NotificationParser {
         s = s.replace('￥', '¥').replace('＄', '¥')
         // 全角逗号先换成半角，否则「1，280.00」在金额正则处被截成 1
         s = s.replace('，', ',')
+        // 工行还款短信会写成「消费支付宝—花呗」，破折号和全角括号先收成半角。
+        s = s.replace('—', '-').replace('–', '-').replace('－', '-')
+        s = s.replace('（', '(').replace('）', ')')
         return s.trim().replace(Regex("\\s+"), " ")
     }
 
@@ -635,15 +664,22 @@ object NotificationParser {
      * 退款通知常只写「退回白条 / 退至花呗」，没有「支付」「消费」。
      */
     fun isCreditProductPayment(text: String): Boolean {
+        // 月付、花呗消费本身不记账。已经还上的款项要记，否则账单对不上。
+        if (isCompletedCreditRepayment(text)) return false
+        if (isUncertainCreditRepayment(text)) return false
         if (Regex("退(回|至|到).{0,12}(白条|花呗|借呗|抖音月付|先用后付|信用购)").containsMatchIn(text)) {
             return true
         }
         // 「金条」只认紧挨着的退回，避免「黄金金条旗舰店」
         if (Regex("退(回|至|到).{0,2}金条").containsMatchIn(text)) return true
         if (explicitCreditPhrases.any { text.contains(it) }) return true
+        if (mentionsFenfu(text) && (text.contains("支付") || text.contains("付款") || text.contains("消费"))) {
+            return true
+        }
         Regex("【([^】]+)】").findAll(text).forEach { m ->
             val tool = m.groupValues[1]
             if (creditProductKeywords.any { tool.contains(it) }) return true
+            if (mentionsFenfu(tool)) return true
             if (tool.contains("京东金条") || tool.contains("金条支付") || tool == "金条") return true
         }
         val hasBankCard = text.contains("储蓄卡") || text.contains("借记卡") ||
@@ -654,8 +690,122 @@ object NotificationParser {
 
         val aboutMoney = text.contains("支付") || text.contains("付款") || text.contains("消费") ||
             text.contains("退款") || text.contains("退回") || text.contains("退至")
-        return creditProductKeywords.any { text.contains(it) } && aboutMoney
+        return (creditProductKeywords.any { text.contains(it) } || mentionsFenfu(text)) && aboutMoney
     }
+
+    /**
+     * 已经还上的信贷。银行扣款和钱包里的还款成功都算。
+     * 工行花呗还款常写成「支出(消费支付宝-花呗)」，不一定出现「还款」二字。
+     * 信用卡还款、还款提醒、尚未扣款的提示都不算。
+     */
+    internal fun isCompletedCreditRepayment(text: String): Boolean {
+        if (isCreditCardRepayment(text)) return false
+        if (bankDebitNamesCredit(text)) return true
+        if (text.contains("失败") || text.contains("逾期")) return false
+        if (!hasRepaySuccessWording(text)) return false
+        if (!mentionsCreditRepayName(text)) return false
+        return looseAmountCents(text) != null
+    }
+
+    /**
+     * 有产品名、还款和金额，但看不出是否已经扣款。
+     * 例如「花呗还款50.00元」。提醒、应还、失败仍直接丢掉。
+     */
+    internal fun isUncertainCreditRepayment(text: String): Boolean {
+        if (isCreditCardRepayment(text)) return false
+        if (isCompletedCreditRepayment(text)) return false
+        if (explicitCreditPhrases.any { text.contains(it) }) return false
+        if (mentionsFenfu(text) && (text.contains("支付") || text.contains("付款"))) return false
+        if (!text.contains("还款")) return false
+        if (!mentionsCreditRepayName(text)) return false
+        if (listOf("提醒", "还款日", "请及时还款", "将于", "应还", "失败", "逾期", "待还").any { text.contains(it) }) {
+            return false
+        }
+        if (text.contains("账单") && !hasRepaySuccessWording(text)) return false
+        return looseAmountCents(text) != null
+    }
+
+    /**
+     * 储蓄卡去还信用卡。信用卡消费已经记过，还款再记会重。
+     * 信用卡刷卡去还花呗仍是信用卡消费，要记。
+     */
+    internal fun isCreditCardRepayment(text: String): Boolean {
+        if (!text.contains("信用卡")) return false
+        val inside = firstLedgerParen(text)
+        if (inside != null && mentionsCreditRepayName(inside) && !inside.contains("信用卡")) {
+            return false
+        }
+        // 信用卡已经消费入账的通知，后面即使写着还款立减或还款成功，仍是消费。
+        val cardSpend = Regex("信用卡[^，,。]{0,24}(?:消费|支出|支付)[^，,。]{0,8}[¥￥]?\\s*(?:人民币)?\\s*\\d")
+        if (cardSpend.containsMatchIn(text) && (inside == null || !inside.contains("还款"))) {
+            return false
+        }
+        if (text.contains("信用卡还款")) return true
+        if (inside != null && inside.contains("信用卡") && (inside.contains("还款") || text.contains("还款"))) {
+            return true
+        }
+        if (Regex("转出.{0,48}信用卡").containsMatchIn(text)) return true
+        return hasRepaySuccessWording(text) && !mentionsCreditRepayName(text)
+    }
+
+    /** 入账后应归到「信贷还款」。店名里带白条的普通消费不算。 */
+    internal fun isCreditRepaymentExpense(text: String, merchant: String? = null): Boolean {
+        if (isCreditCardRepayment(text)) return false
+        if (isUncertainCreditRepayment(text) || isCompletedCreditRepayment(text)) {
+            if (text.contains("还款") || mentionsKnownRepayMerchant(merchant) ||
+                text.contains("蚂蚁小微") || text.contains("蚂蚁商诚")
+            ) {
+                return true
+            }
+            val inside = firstLedgerParen(text) ?: return mentionsKnownRepayMerchant(merchant)
+            return inside.contains("还款") || namesCreditProduct(inside) ||
+                inside.contains("蚂蚁小微") || inside.contains("蚂蚁商诚")
+        }
+        return false
+    }
+
+    private fun hasRepaySuccessWording(text: String): Boolean {
+        return text.contains("还款成功") || text.contains("已还款") ||
+            text.contains("成功还款") || text.contains("已成功还款") ||
+            Regex("还款.{0,6}成功").containsMatchIn(text)
+    }
+
+    private fun mentionsFenfu(text: String): Boolean = fenfuMention.containsMatchIn(text)
+
+    private fun mentionsCreditRepayName(text: String): Boolean {
+        if (creditRepayNames.any { text.contains(it) }) return true
+        return mentionsFenfu(text)
+    }
+
+    private fun namesCreditProduct(inside: String): Boolean {
+        if (mentionsFenfu(inside) && (inside == "分付" || inside.endsWith("-分付") || inside.contains("微信分付"))) {
+            return true
+        }
+        return creditRepayNames.any { name ->
+            inside == name || inside.endsWith("-$name") || inside.endsWith("—$name")
+        }
+    }
+
+    private fun mentionsKnownRepayMerchant(merchant: String?): Boolean {
+        val name = merchant?.trim().orEmpty()
+        if (name.isEmpty()) return false
+        if (namesCreditProduct(name) || name.contains("蚂蚁小微") || name.contains("蚂蚁商诚")) return true
+        return false
+    }
+
+    private fun firstLedgerParen(text: String): String? {
+        return Regex("(?:支出|消费)\\(([^)]{1,80})\\)").find(text)?.groupValues?.get(1)
+    }
+
+    private fun bankDebitNamesCredit(text: String): Boolean {
+        val inside = firstLedgerParen(text) ?: return false
+        return mentionsCreditRepayName(inside)
+    }
+
+    private val creditRepayNames = listOf(
+        "白条", "花呗", "借呗", "信用购", "有钱花", "分期乐", "任性付",
+        "抖音月付", "先用后付", "京东金条", "蚂蚁小微", "蚂蚁商诚"
+    )
 
     /** 从信贷/退款通知里取一笔金额（分）。没有明确金额时返回 null。 */
     fun looseAmountCents(text: String): Long? {
@@ -824,6 +974,9 @@ object NotificationParser {
         typeAmbiguous: Boolean,
         type: String
     ): Pair<ParseConfidence, String?> {
+        if (isUncertainCreditRepayment(rawText)) {
+            return ParseConfidence.UNCERTAIN to CREDIT_REPAY_CONFIRM_REASON
+        }
         if (!amountClear) {
             return ParseConfidence.UNCERTAIN to "金额可能被截断"
         }
@@ -899,6 +1052,7 @@ object NotificationParser {
             Regex("[\\d\\uFF10-\\uFF19]，[\\d\\uFF10-\\uFF19]").containsMatchIn(original)
         val rawText = normalizeNotificationText(original)
 
+        if (isCreditCardRepayment(rawText)) return null
         if (isCreditProductPayment(rawText)) return null
         if (isPromotionalOrNonPayment(rawText)) return null
 
@@ -973,7 +1127,22 @@ object NotificationParser {
             amountPatterns = getExpensePatterns(paymentMethod, packageName)
         }
 
-        var amountHit = extractAmount(text, amountPatterns, rawText)
+        val patterns = if (type == "expense" &&
+            (isCompletedCreditRepayment(rawText) || isUncertainCreditRepayment(rawText))
+        ) {
+            repaymentAmountPatterns + amountPatterns
+        } else {
+            amountPatterns
+        }
+        var amountHit = extractAmount(text, patterns, rawText)
+        if (amountHit == null &&
+            (isCompletedCreditRepayment(rawText) || isUncertainCreditRepayment(rawText))
+        ) {
+            val cents = looseAmountCents(rawText)
+            if (cents != null) {
+                amountHit = AmountHit(cents / 100.0, isClear = true)
+            }
+        }
         if (amountHit == null) {
             // 强信号已经过了，但渠道正则没吃到金额：能对上「支付了/转账」才弹确认。
             // 「限额200元」对不上这些动词，仍然丢弃。
@@ -1025,8 +1194,17 @@ object NotificationParser {
         val assessed = assessConfidence(
             rawText, amountHit.isClear, typeAmbiguous, type
         )
-        val confidence = if (fullwidthCommaBetweenDigits) ParseConfidence.UNCERTAIN else assessed.first
-        val reason = if (fullwidthCommaBetweenDigits) "请核对金额" else assessed.second
+        val repayConfirm = isUncertainCreditRepayment(rawText)
+        val confidence = when {
+            repayConfirm -> ParseConfidence.UNCERTAIN
+            fullwidthCommaBetweenDigits -> ParseConfidence.UNCERTAIN
+            else -> assessed.first
+        }
+        val reason = when {
+            repayConfirm -> CREDIT_REPAY_CONFIRM_REASON
+            fullwidthCommaBetweenDigits -> "请核对金额"
+            else -> assessed.second
+        }
 
         // 生成去重key
         val notificationKey = "$packageName:${System.currentTimeMillis() / 10000}:$amount:$type"

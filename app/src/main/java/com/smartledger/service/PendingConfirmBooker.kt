@@ -63,6 +63,7 @@ object PendingConfirmBooker {
                         categories = categories,
                         type = type,
                         channelHint = pending.channelHint,
+                        extraText = pending.rawSnippet,
                     )
                 } catch (_: Exception) {
                     null

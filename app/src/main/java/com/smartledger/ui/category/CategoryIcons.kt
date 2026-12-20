@@ -3,6 +3,7 @@ package com.smartledger.ui.category
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AttachMoney
 import androidx.compose.material.icons.outlined.CardGiftcard
+import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.DirectionsBus
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -48,6 +49,7 @@ object CategoryIcons {
         Item("TrendingUp", Icons.Outlined.TrendingUp),
         Item("CardGiftcard", Icons.Outlined.CardGiftcard),
         Item("SwapHoriz", Icons.Outlined.SwapHoriz),
+        Item("CreditCard", Icons.Outlined.CreditCard),
         Item("MoreHoriz", Icons.Outlined.MoreHoriz)
     )
 
@@ -65,6 +67,7 @@ object CategoryIcons {
             "教育" -> "MenuBook"
             "通讯" -> "Phone"
             "日用" -> "ShoppingCart"
+            "信贷还款" -> "CreditCard"
             "工资" -> "AttachMoney"
             "理财" -> "TrendingUp"
             "红包" -> "CardGiftcard"

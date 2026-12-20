@@ -20,10 +20,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.smartledger.ui.home.HomeScreen
 import com.smartledger.ui.home.SearchScreen
 import com.smartledger.ui.home.SearchViewModel
@@ -33,6 +35,8 @@ import com.smartledger.ui.navigation.Screen
 import com.smartledger.ui.navigation.bottomNavItems
 import com.smartledger.ui.profile.ProfileScreen
 import com.smartledger.ui.record.RecordScreen
+import com.smartledger.ui.statistics.ProjectDetailScreen
+import com.smartledger.ui.statistics.ProjectEditorScreen
 import com.smartledger.ui.statistics.StatisticsScreen
 import com.smartledger.ui.theme.SmartLedgerColors
 import com.smartledger.ui.theme.SmartLedgerTheme
@@ -406,7 +410,11 @@ fun MainApp() {
                         NavigationBarItem(
                             icon = { Icon(screen.icon, contentDescription = screen.title) },
                             label = { Text(screen.title) },
-                            selected = currentRoute == screen.route,
+                            selected = if (screen.route == Screen.Statistics.route) {
+                                currentRoute == screen.route || currentRoute?.startsWith("project") == true
+                            } else {
+                                currentRoute == screen.route
+                            },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = SmartLedgerColors.navSelected,
                                 selectedTextColor = SmartLedgerColors.navSelected,
@@ -473,7 +481,38 @@ fun MainApp() {
                 )
             }
             composable(Screen.Statistics.route) {
-                StatisticsScreen()
+                StatisticsScreen(
+                    onCreateProject = { navController.navigate("project/new") },
+                    onOpenProject = { id -> navController.navigate("project/$id") },
+                )
+            }
+            composable("project/new") {
+                ProjectEditorScreen(
+                    projectId = null,
+                    onBack = { navController.popBackStack() },
+                    onDone = { navController.popBackStack() },
+                )
+            }
+            composable(
+                "project/{projectId}/add",
+                arguments = listOf(navArgument("projectId") { type = NavType.LongType }),
+            ) { entry ->
+                ProjectEditorScreen(
+                    projectId = entry.arguments?.getLong("projectId") ?: 0L,
+                    onBack = { navController.popBackStack() },
+                    onDone = { navController.popBackStack() },
+                )
+            }
+            composable(
+                "project/{projectId}",
+                arguments = listOf(navArgument("projectId") { type = NavType.LongType }),
+            ) { entry ->
+                val projectId = entry.arguments?.getLong("projectId") ?: 0L
+                ProjectDetailScreen(
+                    projectId = projectId,
+                    onBack = { navController.popBackStack() },
+                    onAdd = { navController.navigate("project/$projectId/add") },
+                )
             }
             composable(Screen.Profile.route) {
                 ProfileScreen(

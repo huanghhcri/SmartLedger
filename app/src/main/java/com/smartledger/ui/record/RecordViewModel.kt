@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.smartledger.SmartLedgerApp
 import com.smartledger.data.db.entity.Category
 import com.smartledger.data.db.entity.Transaction
+import com.smartledger.service.SmartCategorizer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
@@ -37,6 +38,15 @@ class RecordViewModel(application: Application) : AndroidViewModel(application) 
                 transactionTime = System.currentTimeMillis()
             )
             transactionRepo.insert(transaction)
+            if (categoryId != null) {
+                val categoryName = categoryRepo.getById(categoryId)?.name
+                SmartCategorizer.saveMerchantCategory(
+                    getApplication(),
+                    merchant.orEmpty(),
+                    categoryId,
+                    categoryName.orEmpty()
+                )
+            }
             onSuccess()
         }
     }

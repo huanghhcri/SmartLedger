@@ -25,7 +25,12 @@ object SmartCategorizer {
                 "美团", "饿了么", "外卖", "餐饮", "餐厅", "饭店", "食堂",
                 "奶茶", "咖啡", "蛋糕", "面包", "烧烤", "火锅", "小吃",
                 "必胜客", "汉堡王", "海底捞", "西贝", "呷哺", "真功夫",
-                "蜜雪冰城", "茶百道", "古茗", "沪上阿姨", "霸王茶姬"
+                "蜜雪冰城", "茶百道", "古茗", "沪上阿姨", "霸王茶姬",
+                "麻辣烫", "麻辣拌", "串串", "冒菜", "关东煮", "螺蛳粉", "黄焖鸡", "沙县",
+                "拉面", "米线", "过桥米线", "米粉", "酸辣粉", "面馆", "面店", "粉店",
+                "饺子", "包子", "甜品", "烘焙", "披萨", "炸鸡", "鸡排",
+                "库迪", "塔斯汀", "华莱士", "正新", "杨国福", "张亮麻辣烫",
+                "老乡鸡", "茶颜悦色", "书亦", "益禾堂", "幸运咖"
             )
         ),
 
@@ -37,7 +42,8 @@ object SmartCategorizer {
                 "加油", "加油站", "中石油", "中石化", "壳牌", "停车",
                 "高速", "ETC", "过路费", "火车", "12306", "机票", "携程",
                 "飞猪", "去哪儿", "同程", "哈啰", "青桔", "美团单车",
-                "曹操出行", "T3出行", "花小猪", "首汽", "神州"
+                "曹操出行", "T3出行", "花小猪", "首汽", "神州",
+                "航空", "航班", "高铁", "客运", "充电桩"
             )
         ),
 
@@ -53,7 +59,9 @@ object SmartCategorizer {
                 "抖音商城", "抖音超市", "快手小店", "小红书商城",
                 "华为", "小米", "苹果", "Apple", "数码", "电器",
                 "叮咚买菜", "盒马", "每日优鲜", "永辉", "大润发", "沃尔玛",
-                "山姆", "Costco", "开市客", "物美", "华润万家", "联华"
+                "山姆", "Costco", "开市客", "物美", "华润万家", "联华",
+                "百货", "奥特莱斯", "名创优品", "无印良品",
+                "商超", "卖场", "生鲜", "会员店"
             )
         ),
 
@@ -63,11 +71,12 @@ object SmartCategorizer {
             keywords = listOf(
                 "王者荣耀", "和平精英", "原神", "网易游戏", "腾讯游戏",
                 "Steam", "游戏", "点券", "钻石", "皮肤",
-                "电影", "影院", "万达", "猫眼", "淘票票",
+                "电影", "电影票", "电影院", "影院", "影城", "影票", "观影", "万达", "猫眼", "猫眼电影", "美团电影", "淘票票",
                 "爱奇艺", "优酷", "腾讯视频", "B站", "哔哩哔哩",
                 "网易云", "QQ音乐", "Spotify",
                 "KTV", "酒吧", "迪厅", "游乐", "景区", "门票",
-                "快手", "小红书", "直播", "打赏"
+                "快手", "小红书", "直播", "打赏",
+                "剧本杀", "密室", "网吧", "电竞", "大麦"
             )
         ),
 
@@ -87,7 +96,8 @@ object SmartCategorizer {
         CategoryRule(
             categoryName = "医疗",
             keywords = listOf(
-                "医院", "诊所", "药店", "药房", "大药房", "老百姓",
+                "医院", "诊所", "卫生院", "卫生所", "医务室", "门诊部", "医馆",
+                "药店", "药房", "大药房", "老百姓",
                 "挂号", "门诊", "住院", "体检", "疫苗",
                 "口腔", "牙科", "眼科", "皮肤科",
                 "美团买药", "京东健康", "阿里健康", "叮当"
@@ -101,7 +111,8 @@ object SmartCategorizer {
                 "学校", "培训", "教育", "课程", "学费", "辅导",
                 "书店", "图书", "当当", "文具",
                 "考试", "报名", "教材", "网课",
-                "得到", "知乎", "极客", "慕课"
+                "得到", "知乎", "极客", "慕课",
+                "驾校", "考研"
             )
         ),
 
@@ -121,8 +132,22 @@ object SmartCategorizer {
                 "衣服", "裤子", "鞋", "包", "帽", "袜", "内衣",
                 "裁缝", "洗衣", "干洗", "染色"
             )
+        ),
+
+        // 店名里带行业的，不必收录每一家店
+        CategoryRule(
+            categoryName = "日用",
+            keywords = listOf("美发", "美发店", "理发", "理发店", "发廊", "剪发", "烫发", "染发", "美甲", "美睫")
         )
     )
+
+    /** 渠道名不能记住，否则一次手动修正会把后来的微信、支付宝都带偏。 */
+    private val channelNames = setOf(
+        "支付宝", "微信", "微信支付", "财付通", "云闪付", "抖音", "抖音支付",
+        "京东", "淘宝", "天猫", "拼多多", "银行卡", "现金", "退款", "商户"
+    )
+
+    private val clockMerchant = Regex("^(?:\\d{1,2}月)?\\d{1,2}日(?:\\d{1,2}时\\d{1,2}分|\\d{1,2}:\\d{2})$")
 
     // ═══════════════════════════════════════════════════════
     // 特殊支付方式推断
@@ -185,6 +210,15 @@ object SmartCategorizer {
         val savedCategoryId = merchantOverrideMap[merchant?.trim()]
         if (savedCategoryId != null && categories.any { it.id == savedCategoryId }) {
             return savedCategoryId
+        }
+
+        if (type == "expense") {
+            val blob = listOfNotNull(merchant, extraText).joinToString(" ")
+            if (NotificationParser.isCreditRepaymentExpense(blob, merchant) ||
+                NotificationParser.isCreditRepaymentExpense(extraText.orEmpty(), merchant)
+            ) {
+                findCategory(categories, "信贷还款", type)?.let { return it }
+            }
         }
 
         val rules = if (type == "income") incomeRules else categoryRules
@@ -274,8 +308,21 @@ object SmartCategorizer {
 
     private val merchantOverrideMap = mutableMapOf<String, Long>()
 
-    fun saveMerchantCategory(context: Context, merchant: String, categoryId: Long) {
-        if (merchant.isBlank()) return
+    /**
+     * 只有真实店名、并且分类不是「其他」时才记住。
+     * 时间、微信、支付宝记下来会把后面无关的账一起改错。
+     */
+    fun shouldRemember(merchant: String?, categoryName: String?): Boolean {
+        if (categoryName.isNullOrBlank() || categoryName == "其他") return false
+        val name = merchant?.trim().orEmpty()
+        if (name.length < 2) return false
+        if (name in channelNames || DedupHelper.isGenericMerchant(name)) return false
+        if (clockMerchant.matches(name)) return false
+        return true
+    }
+
+    fun saveMerchantCategory(context: Context, merchant: String, categoryId: Long, categoryName: String) {
+        if (!shouldRemember(merchant, categoryName)) return
         val key = merchant.trim()
         merchantOverrideMap[key] = categoryId
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

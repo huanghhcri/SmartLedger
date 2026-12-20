@@ -27,6 +27,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.smartledger.SmartLedgerApp
+import com.smartledger.ui.components.LedgerDateSheet
 import com.smartledger.ui.components.SmartLedgerDialog
 import com.smartledger.ui.theme.SmartLedgerColors
 import com.smartledger.util.CsvExporter
@@ -545,7 +546,6 @@ private fun fieldList(vararg fields: String): String {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LedgerDatePickerDialog(
     title: String,
@@ -553,57 +553,10 @@ private fun LedgerDatePickerDialog(
     onConfirm: (Long) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val state = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = SmartLedgerColors.surface,
-            modifier = Modifier.widthIn(max = 360.dp)
-        ) {
-            Column(modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = SmartLedgerColors.fg,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
-                )
-                DatePicker(
-                    state = state,
-                    title = null,
-                    headline = null,
-                    showModeToggle = false,
-                    colors = DatePickerDefaults.colors(
-                        containerColor = SmartLedgerColors.surface,
-                        selectedDayContainerColor = SmartLedgerColors.accent,
-                        selectedDayContentColor = Color.White,
-                        todayDateBorderColor = SmartLedgerColors.accent,
-                        todayContentColor = SmartLedgerColors.accent,
-                        dayContentColor = SmartLedgerColors.fg,
-                        weekdayContentColor = SmartLedgerColors.fgSecondary,
-                        navigationContentColor = SmartLedgerColors.fg,
-                        yearContentColor = SmartLedgerColors.fg,
-                        currentYearContentColor = SmartLedgerColors.accent,
-                        selectedYearContainerColor = SmartLedgerColors.accent,
-                        selectedYearContentColor = Color.White
-                    )
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text("取消", color = SmartLedgerColors.fgSecondary)
-                    }
-                    TextButton(onClick = {
-                        state.selectedDateMillis?.let(onConfirm)
-                    }) {
-                        Text("确定", color = SmartLedgerColors.accent, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-    }
+    LedgerDateSheet(
+        title = title,
+        initialMillis = initialMillis,
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+    )
 }
